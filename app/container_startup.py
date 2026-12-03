@@ -1,43 +1,7 @@
 import os
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
-
-INITIALIZE_APPLICATION_DATA_ENV = "INITIALIZE_APPLICATION_DATA"
-TRUE_VALUES = frozenset(
-    {
-        "1",
-        "true",
-        "yes",
-    }
-)
-FALSE_VALUES = frozenset(
-    {
-        "0",
-        "false",
-        "no",
-    }
-)
-
-
-def initialization_is_enabled(
-    environment: Mapping[str, str],
-) -> bool:
-    raw_value = environment.get(
-        INITIALIZE_APPLICATION_DATA_ENV,
-        "false",
-    )
-    normalized_value = raw_value.strip().lower()
-
-    if normalized_value in TRUE_VALUES:
-        return True
-
-    if normalized_value in FALSE_VALUES:
-        return False
-
-    raise ValueError(
-        f"{INITIALIZE_APPLICATION_DATA_ENV} must be one of {sorted(TRUE_VALUES | FALSE_VALUES)}."
-    )
+from collections.abc import Sequence
 
 
 def build_initialization_commands() -> tuple[
@@ -81,8 +45,9 @@ def main(
     if not command:
         raise SystemExit("A container application command is required.")
 
-    if initialization_is_enabled(os.environ):
+    if command == ["bootstrap"]:
         initialize_application_data()
+        return
 
     os.execvp(
         command[0],

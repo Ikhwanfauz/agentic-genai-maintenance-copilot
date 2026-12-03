@@ -194,10 +194,6 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
               name: 'APP_ENV'
               value: 'production'
             }
-            {
-              name: 'INITIALIZE_APPLICATION_DATA'
-              value: 'true'
-            }
             // Application data and document vectors use external PostgreSQL.
             {
               name: 'DATABASE_URL'
@@ -340,10 +336,6 @@ resource dashboardApp 'Microsoft.App/containerApps@2024-03-01' = {
             {
               name: 'APP_ENV'
               value: 'production'
-            }
-            {
-              name: 'INITIALIZE_APPLICATION_DATA'
-              value: 'false'
             }
             {
               name: 'MAINTENANCE_API_BASE_URL'

@@ -117,7 +117,7 @@ def test_api_uses_postgres_secret_and_replica_local_checkpoints() -> None:
     assert "value: '/app/runtime/huggingface'" in apps
     assert "mountPath: '/app/runtime'" in apps
     assert "storageType: 'AzureFile'" in apps
-    assert "INITIALIZE_APPLICATION_DATA" in apps
+    assert "INITIALIZE_APPLICATION_DATA" not in apps
     assert "sqlite:////tmp/maintenance_copilot.db" not in apps
     assert "sqlite:////app/runtime" not in apps
     assert "/app/runtime/langgraph_checkpoints.sqlite" not in apps
