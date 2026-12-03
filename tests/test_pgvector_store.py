@@ -6,8 +6,7 @@ from sqlalchemy import create_engine, delete, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DataError
 
-from app.core.config import get_settings
-from app.models.rag import RagChunk, RagCollection
+from app.models.rag import RagCollection
 from app.rag.vector_store import SQLVectorStore, VectorDocument
 from app.tools.exceptions import VectorStoreNotReadyError
 
@@ -19,32 +18,37 @@ pytestmark = pytest.mark.skipif(
 
 @pytest.fixture
 def postgres_store():
-    source_url = make_url(get_settings().database_url)
-    if source_url.get_backend_name() != "postgresql":
-        pytest.fail("PostgreSQL integration tests require a PostgreSQL DATABASE_URL.")
+    configured_url = os.environ.get("V2_POSTGRES_TEST_URL")
+    if not configured_url:
+        pytest.fail("Set V2_POSTGRES_TEST_URL to the isolated V2 test database.")
+    test_url = make_url(configured_url)
+    if (
+        test_url.drivername != "postgresql+psycopg"
+        or test_url.host != "127.0.0.1"
+        or test_url.port != 15432
+        or test_url.database != "maintenance_copilot_v2_test"
+        or test_url.username != "maintenance_v2_test"
+        or test_url.query
+    ):
+        pytest.fail("V2 PostgreSQL tests require the isolated loopback test database and role.")
 
-    test_url = source_url.set(database="maintenance_copilot_test")
     engine = create_engine(test_url, pool_pre_ping=True)
     collection_name = f"pytest_{uuid4().hex}"
 
     try:
-        with engine.begin() as connection:
-            connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
-            RagCollection.__table__.create(connection, checkfirst=True)
-            RagChunk.__table__.create(connection, checkfirst=True)
-
-        yield SQLVectorStore(engine), collection_name
-    finally:
+        with engine.connect() as connection:
+            identity = connection.execute(text("SELECT current_database(), current_user")).one()
+            if identity != (test_url.database, test_url.username):
+                pytest.fail("Connected PostgreSQL identity did not match the V2 test target.")
         try:
+            yield SQLVectorStore(engine), collection_name
+        finally:
             with engine.begin() as connection:
-                connection.execute(
-                    delete(RagChunk).where(RagChunk.collection_name == collection_name)
-                )
                 connection.execute(
                     delete(RagCollection).where(RagCollection.name == collection_name)
                 )
-        finally:
-            engine.dispose()
+    finally:
+        engine.dispose()
 
 
 def documents() -> list[VectorDocument]:

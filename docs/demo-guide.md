@@ -16,8 +16,7 @@ Commands below use Windows Anaconda Prompt from the repository root.
 ## Prerequisites
 
 - Docker Desktop running with its Linux engine.
-- `.env` configured from `.env.example`.
-- A matching PostgreSQL password in the local connection settings.
+- V2-only PostgreSQL password and optional API settings from the [V2 runbook](postgresql-pgvector.md#v2-local-bootstrap-and-restart).
 - Valid Azure OpenAI settings for live investigation.
 - The `MaintenanceCopilot` Python environment for local tools and tests.
 - Node.js/npm and ngrok for the optional integration demonstrations.
@@ -27,59 +26,17 @@ Do not replace an existing working `.env` with the example file.
 
 ## 1. Start the application stack
 
-### Fresh database
-
-For a fresh setup, the API initializer applies migrations, seeds demonstration
-records, and indexes the engineering documents.
-
-```bat
-docker compose up --build -d --wait --wait-timeout 600
-docker compose ps
-```
-
-Expected services:
-
-- `postgres`: healthy
-- `api`: healthy
-- `dashboard`: healthy
-
-The first startup can take longer while downloading the embedding model.
-
-### Existing database with investigation records
-
-The current seed initializer requires exact demonstration record counts.
-Additional work orders or approvals can cause it to reject the database during
-a later startup.
-
-For an already initialized database containing investigation results, change only
-the API setting in `compose.yaml` to:
-
-```yaml
-INITIALIZE_APPLICATION_DATA: "false"
-```
-
-Then start the stack:
-
-```bat
-docker compose up -d --wait --wait-timeout 600
-```
-
-This preserves application records and skips the initializer. Apply migrations
-and indexing explicitly when required.
-
-Do not reset volumes or delete valid work orders to satisfy seed counts.
-See [PostgreSQL and pgvector](postgresql-pgvector.md) for details.
-
-### Avoid port conflicts
-
-Stop a separately running local Uvicorn or Streamlit process before starting the
-Docker services. Do not run a second API on port 8000.
+Follow the [V2 runbook](postgresql-pgvector.md#v2-local-bootstrap-and-restart) for
+approved bootstrap and restart commands. V2 uses loopback ports `18000` for FastAPI
+and `18501` for Streamlit. PostgreSQL is reachable inside the V2 project network.
+Routine server startup preserves records and skips migration, seeding and
+indexing. V2 Compose uses embeddings in offline mode.
 
 ## 2. Verify maintenance endpoints
 
 ```bat
-curl.exe -i http://127.0.0.1:8000/assets/P-101/latest-temperature
-curl.exe -i http://127.0.0.1:8000/assets/P-101/last-service
+curl.exe -i http://127.0.0.1:18000/assets/P-101/latest-temperature
+curl.exe -i http://127.0.0.1:18000/assets/P-101/last-service
 ```
 
 Expected: HTTP 200 from both endpoints.
@@ -101,7 +58,7 @@ These lookup requests do not invoke Azure OpenAI.
 
 ## 3. Run a grounded investigation
 
-Open the [local dashboard](http://localhost:8501/).
+Open the [local dashboard](http://127.0.0.1:18501/).
 
 Dashboard settings:
 
@@ -171,7 +128,7 @@ work-order status in PostgreSQL.
 ### Inspect persisted decisions
 
 ```bat
-docker compose exec postgres psql -U maintenance -d maintenance_copilot -x -c "SELECT a.id AS approval_id, w.work_order_number, a.decision, a.decided_by, a.decided_at, a.decision_reason, w.status AS work_order_status FROM approvals a JOIN work_orders w ON w.id = a.work_order_id ORDER BY a.id DESC LIMIT 5;"
+docker compose -f compose.yaml -p maintenance-copilot-v2-dev exec postgres psql -U maintenance_v2_dev -d maintenance_copilot_v2_dev -x -c "SELECT a.id AS approval_id, w.work_order_number, a.decision, a.decided_by, a.decided_at, a.decision_reason, w.status AS work_order_status FROM approvals a JOIN work_orders w ON w.id = a.work_order_id ORDER BY a.id DESC LIMIT 5;"
 ```
 
 Work-order IDs, approval IDs, and maintenance-record IDs belong to different
@@ -190,6 +147,9 @@ Do not repeatedly submit a decision to resolve a display mismatch.
 Inspect the recorded decision and database state.
 
 ## 5. Demonstrate Telegram maintenance lookup
+
+This and the following integration walkthroughs document the earlier demo.
+V2 M1 publishes only to loopback and does not enable external integrations.
 
 Start ngrok in a separate terminal:
 
@@ -218,8 +178,8 @@ Send to the configured bot:
 
 Expected: the bot returns the latest maintenance record.
 
-The demonstrated n8n instance runs on the laptop. Its HTTP Request nodes use
-`http://127.0.0.1:8000` to reach the published Docker API port.
+The demonstrated n8n instance used the original API on port `8000`. A separately
+authorized V2 workflow would need a V2 API address and isolated alert state.
 
 See [Integration details](integrations.md) for topology and configuration.
 
@@ -266,6 +226,8 @@ timestamps. The threshold is not an equipment safety limit.
 
 ## 7. Open the dashboard from a phone
 
+The original setup below used a LAN binding. V2 M1 uses loopback only.
+
 The phone must be able to reach the laptop on the selected network.
 
 Configure the Telegram inline button with:
@@ -286,7 +248,9 @@ is not a public deployment link.
 
 ## 8. Demonstrate the MCP tool
 
-With the Docker API running, open another terminal:
+The original stdio MCP tool uses port `8000`. The following steps describe the
+original integration demo. Using it against V2 requires a separately reviewed
+integration configuration.
 
 ```bat
 conda activate MaintenanceCopilot
@@ -318,12 +282,8 @@ This tool calls FastAPI and does not invoke the hosted diagnosis model.
 
 ## 9. Verify the test suite
 
-With local Python dependencies installed and PostgreSQL running, create the
-test database once if it does not already exist:
-
-```bat
-docker compose exec postgres psql -U maintenance -d postgres -c "CREATE DATABASE maintenance_copilot_test;"
-```
+Use the [isolated PostgreSQL test instructions](postgresql-pgvector.md#automated-verification)
+before running opt-in pgvector tests. The default suite runs offline.
 
 Run:
 
@@ -352,7 +312,7 @@ Stop n8n, ngrok, and MCP Inspector with Ctrl+C in their respective terminals.
 Stop Docker services while retaining data:
 
 ```bat
-docker compose stop
+docker compose -f compose.yaml -p maintenance-copilot-v2-dev stop
 ```
 
 Named volumes retain PostgreSQL data and local container checkpoint/cache data.
@@ -364,7 +324,7 @@ Avoid removing volumes unless intentionally deleting persisted demonstration dat
 
 | Symptom | Check |
 |---|---|
-| Port 8000 is already in use | Stop the separate local API process |
+| V2 port 18000 is in use | Identify the process and resolve the conflict before starting V2 |
 | API fails during seed validation | Existing data may exceed exact seed counts; use the documented initialized-database startup path |
 | PostgreSQL password authentication fails | Check the actual role password and matching local/Compose settings |
 | Telegram does not reply | Check command spelling, chat restriction, published workflow, n8n, and tunnel |

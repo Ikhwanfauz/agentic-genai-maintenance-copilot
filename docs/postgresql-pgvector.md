@@ -82,47 +82,83 @@ Migration revisions:
 | `0e66bfb68f1d` | Industrial application schema |
 | `6f4506da2226` | Engineering-document vector storage |
 
-## Connection configuration
+## V2 local bootstrap and restart
 
-Copy `.env.example` to `.env` when setting up a fresh checkout. Configure the
-database password before initializing PostgreSQL.
+Use a dedicated PowerShell session from the V2 worktree. Build, startup,
+database writes, and teardown require owner approval. Use only synthetic data.
+Store the dev-only alphanumeric password as `V2_DEV_POSTGRES_PASSWORD` in the
+ignored `.env.v2-dev`. Pass the file explicitly to Compose for interpolation.
+Remove any inherited password variable in the dedicated shell because even an
+empty variable overrides the file value. Embedding offline flags and the
+container DB URL come from Compose.
 
-For the current local Compose configuration, use a password containing letters
-and numbers. Keep the password in `POSTGRES_PASSWORD` and the password portion
-of the local `DATABASE_URL` consistent.
+| Project | Database / role | Network and volumes | Published loopback ports |
+|---|---|---|---|
+| `maintenance-copilot-v2-dev` | `maintenance_copilot_v2_dev` / `maintenance_v2_dev` | `maintenance-copilot-v2-dev_default`, `maintenance-copilot-v2-dev_pgdata`, `maintenance-copilot-v2-dev_runtime` | API `18000`, dashboard `18501` |
+| `maintenance-copilot-v2-test` | `maintenance_copilot_v2_test` / `maintenance_v2_test` | `maintenance-copilot-v2-test_default`, `maintenance-copilot-v2-test_pgdata` | PostgreSQL `15432` |
 
-| Caller | Database hostname |
-|---|---|
-| Python running on the laptop | `127.0.0.1` |
-| API running inside Compose | `postgres` |
+The dev API uses `postgres:5432` over the project network. The dashboard uses
+`http://api:8000` internally. The dev image is `maintenance-copilot-v2:dev`. Verify
+resource names and free ports before starting. Use `config --quiet`, `config --services`,
+`config --volumes`, and `config --images` to check configuration without printing
+credentials. Use the same explicit env-file, Compose file, and project options for
+dev commands elsewhere in the documentation. Keep the original project, its volumes,
+and any restored backup isolated.
 
-The main Compose file supplies the container database URL. The `.env` database URL
-is used by local Python commands.
+Set the dev Compose arguments and validate configuration:
 
-Changing `POSTGRES_PASSWORD` after the database volume has been initialized does
-not change the existing PostgreSQL role password.
+```powershell
+Remove-Item Env:V2_DEV_POSTGRES_PASSWORD -ErrorAction SilentlyContinue
+$devCompose = @('--env-file', '.env.v2-dev', '-f', 'compose.yaml', '-p', 'maintenance-copilot-v2-dev')
+docker --context desktop-linux compose @devCompose config --quiet
+```
 
-The PostgreSQL port is published on laptop loopback only. Phone access to the
-dashboard does not require exposing PostgreSQL.
+For a fresh dev database, build the image if needed and start PostgreSQL first.
+The build can download its base image and package dependencies. The startup
+command requires the PostgreSQL image to already be local.
 
-Never commit populated credentials or include database URLs with passwords in
-screenshots.
+```powershell
+docker --context desktop-linux build --progress=plain --tag maintenance-copilot-v2:dev --file Dockerfile .
+docker --context desktop-linux compose @devCompose up -d --wait --wait-timeout 30 --pull never --no-build --no-deps postgres
+docker --context desktop-linux compose @devCompose exec -T postgres psql -X -qAtw -v ON_ERROR_STOP=1 -U maintenance_v2_dev -d maintenance_copilot_v2_dev -c "BEGIN READ ONLY; SELECT current_database(), current_user, current_setting('transaction_read_only'); ROLLBACK;"
+```
 
-## Docker services and persistence
+Check the database and role against the table above and confirm read-only mode is
+`on`. After verifying the target, use explicit bootstrap only when indexing is
+authorized and the approved embedding model is already cached in the V2 runtime
+volume:
 
-The main `compose.yaml` runs PostgreSQL, FastAPI, and Streamlit.
+```powershell
+docker --context desktop-linux compose @devCompose run --rm --no-deps --pull never api bootstrap
+```
 
-| Volume | Contents |
-|---|---|
-| `maintenance-postgres-data` | PostgreSQL application and vector data |
-| `maintenance-runtime` | Local container checkpoints and model cache |
+Bootstrap runs Alembic, synthetic seeding, and RAG indexing in order. These are
+separate operations. If indexing is deferred, explicitly prepare the database
+with the first two commands and validate indexing separately with deterministic
+fixtures. The dashboard can start after database preparation, but investigations
+that need RAG require a compatible index.
 
-Both Compose files use the same project name and PostgreSQL volume name.
-`compose.postgres.yaml` supports running only the database for local Python
-development. Use the main Compose file for the complete application stack.
+```powershell
+docker --context desktop-linux compose @devCompose run --rm --no-deps --pull never api python -m alembic upgrade head
+docker --context desktop-linux compose @devCompose run --rm --no-deps --pull never api python -m app.db.seed
+```
 
-Normal container replacement preserves named-volume data. Removing the volumes
-deletes the corresponding persisted data.
+Start the API and dashboard from the verified local image after PostgreSQL is
+healthy and the schema is ready. Restart only the application services:
+
+```powershell
+docker --context desktop-linux compose @devCompose up -d --no-deps --no-build --pull never --wait --wait-timeout 90 api dashboard
+docker --context desktop-linux compose @devCompose restart --no-deps --timeout 20 api dashboard
+```
+
+`/health` is process liveness. `/ready` checks PostgreSQL connectivity, required
+tables, the vector extension, the migration revision, and checkpoint path permissions.
+RAG collection contents and model access are checked separately.
+
+On rollback, stop only the named V2 services and retain their volumes. Use the
+previous compatible image and configuration. If a future migration is incompatible
+with that image, review recovery against a V2-only snapshot before any database
+operation. Do not reset volumes to recover from a bootstrap error.
 
 ## SQLite data migration
 
@@ -163,22 +199,9 @@ decisions add application records.
 
 ### Reproducing migration
 
-Migration is an alternative to seeding a fresh database. Do not run the full
-application initializer first: it seeds destination tables, which causes the
-migration script to refuse the copy.
-
-With the original SQLite source available, local dependencies installed, `.env`
-configured, and an empty PostgreSQL destination, run:
-
-```bat
-docker compose -f compose.postgres.yaml up -d --wait
-python -m alembic upgrade head
-python migrate_sqlite_to_postgres.py
-python -m app.rag.indexer
-```
-
-The source SQLite file remains unchanged. The migration script is intended for the
-original application schema and is not a general-purpose migration utility.
+This is a historical import path for the original application schema. V2 local
+bootstrap uses fresh synthetic fixtures. Keep the original SQLite source and
+backups outside M1 operations.
 
 ## Engineering-document indexing
 
@@ -274,28 +297,48 @@ This included five integration tests against real PostgreSQL and pgvector:
 - Rejection of incorrect query dimensions.
 - Missing and cleared collection behavior.
 
-The integration tests use a separate `maintenance_copilot_test` database.
-They create uniquely named test collections and clean up those collections.
+The integration tests create and clean up uniquely named collections in the
+disposable V2 test database. Store the test-only alphanumeric password as
+`V2_TEST_POSTGRES_PASSWORD` in the ignored `.env.v2-test`. Use the exact test
+Compose options below. After owner approval, start the database from the local
+image and verify its network, volume, port, and server-side identity before any
+migration or test writes.
 
-Create the test database once:
-
-```bat
-docker compose exec postgres psql -U maintenance -d postgres -c "CREATE DATABASE maintenance_copilot_test;"
+```powershell
+Remove-Item Env:V2_TEST_POSTGRES_PASSWORD -ErrorAction SilentlyContinue
+$testCompose = @('--env-file', '.env.v2-test', '-f', 'compose.postgres.yaml', '-p', 'maintenance-copilot-v2-test')
+docker --context desktop-linux compose @testCompose config --quiet
+docker --context desktop-linux compose @testCompose up -d --wait --wait-timeout 30 --pull never --no-build --no-deps postgres
+docker --context desktop-linux compose @testCompose exec -T postgres psql -X -qAtw -v ON_ERROR_STOP=1 -U maintenance_v2_test -d maintenance_copilot_v2_test -c "BEGIN READ ONLY; SELECT current_database(), current_user, current_setting('transaction_read_only'); ROLLBACK;"
 ```
 
-If it already exists, reuse it.
+Confirm `maintenance_copilot_v2_test`, `maintenance_v2_test` and read-only
+mode `on`. Compose does not export env-file values to host Python. Load the
+test-only value without displaying it, verify the host TCP connection to
+`127.0.0.1:15432` returns the same database and role, and obtain approval for the
+migration and opt-in tests before running the last block.
 
-Run the full suite from Windows Anaconda Prompt:
-
-```bat
-set "RUN_POSTGRES_TESTS=1"
-python -m pytest -q
-set "RUN_POSTGRES_TESTS="
+```powershell
+$assignment = @(Get-Content -LiteralPath .env.v2-test | Where-Object { $_ -cmatch '^V2_TEST_POSTGRES_PASSWORD=[A-Za-z0-9]+$' })
+if ($assignment.Count -ne 1) { throw 'Expected one V2 test password assignment.' }
+$testPassword = ($assignment[0] -split '=', 2)[1]
+$env:V2_POSTGRES_TEST_URL = "postgresql+psycopg://maintenance_v2_test:$testPassword@127.0.0.1:15432/maintenance_copilot_v2_test"
+Remove-Variable assignment, testPassword
 ```
 
-With the flag unset, the five PostgreSQL integration tests are skipped. The current
-GitHub Actions workflow does not provision their PostgreSQL service or enable the
-flag. The 536-pass result is local validation, not a claimed remote CI result.
+```powershell
+$env:DATABASE_URL = $env:V2_POSTGRES_TEST_URL
+python -m alembic upgrade head
+if ($LASTEXITCODE -ne 0) { throw 'V2 test migration failed.' }
+$env:RUN_POSTGRES_TESTS = "1"
+python -m pytest -q -p no:cacheprovider tests/test_pgvector_store.py
+```
+
+Close the dedicated shell when finished. Authorized teardown uses
+`docker --context desktop-linux compose @testCompose down` and retains the test
+volume. With the flag unset, the default regression skips the five PostgreSQL
+tests. CI defines a separate pgvector job with a runner-local test database and
+no production secrets.
 
 Additional checks:
 
@@ -327,18 +370,12 @@ The following were verified with the local Docker stack:
 These checks establish the demonstrated integration behavior. They are not
 large-scale load tests or proof of diagnosis accuracy on real machinery.
 
-## Startup limitation after application data grows
+## Existing database behavior
 
-The current seed initializer validates exact demo record counts when assets already
-exist. New work orders or approvals can therefore cause initialization to reject
-an otherwise valid database on a subsequent API startup.
-
-For an already initialized database containing investigation results, set the API's
-`INITIALIZE_APPLICATION_DATA` setting to `"false"` in Compose before recreating
-the API container. Apply migrations and indexing explicitly when required.
-
-Do not delete valid records or reset the PostgreSQL volume to satisfy seed counts.
-A seed-initialization improvement is outstanding.
+Routine startup leaves database contents alone. An explicit seed rerun preserves
+existing work orders and approvals. It stops for review if the populated database
+is missing the minimum reference fixture rows. Do not delete valid records or
+reset the PostgreSQL volume in response.
 
 ## Deployment scope and known limits
 

@@ -1,7 +1,10 @@
-from collections.abc import Sequence
-from typing import Protocol
+from __future__ import annotations
 
-from sentence_transformers import SentenceTransformer
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Protocol
+
+if TYPE_CHECKING:
+    from sentence_transformers import SentenceTransformer
 
 
 class EmbeddingProvider(Protocol):
@@ -21,6 +24,8 @@ class SentenceTransformerEmbeddingProvider:
     @property
     def model(self) -> SentenceTransformer:
         if self._model is None:
+            from sentence_transformers import SentenceTransformer
+
             self._model = SentenceTransformer(self.model_name)
 
         return self._model

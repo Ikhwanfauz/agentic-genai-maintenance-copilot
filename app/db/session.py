@@ -1,12 +1,16 @@
 from collections.abc import Generator
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Engine, create_engine, event
+from alembic.script import ScriptDirectory
+from sqlalchemy import Engine, create_engine, event, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
+from app.db.base import Base
 
 
 def _ensure_sqlite_directory(database_url: str) -> None:
@@ -58,6 +62,44 @@ SessionLocal = sessionmaker(
     autoflush=False,
     expire_on_commit=False,
 )
+
+
+@lru_cache(maxsize=1)
+def _expected_migration_heads() -> frozenset[str]:
+    migrations = Path(__file__).resolve().parents[2] / "migrations"
+    return frozenset(ScriptDirectory(str(migrations)).get_heads())
+
+
+def postgres_schema_is_ready() -> bool:
+    if engine.url.get_backend_name() != "postgresql":
+        return False
+
+    probe_engine = create_engine(
+        engine.url,
+        poolclass=NullPool,
+        connect_args={
+            "connect_timeout": 2,
+            "options": "-c statement_timeout=2000 -c default_transaction_read_only=on",
+        },
+    )
+    try:
+        with probe_engine.connect() as connection:
+            tables = [*Base.metadata.tables, "alembic_version"]
+            schema_present = connection.scalar(
+                text(
+                    "SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'vector') "
+                    "AND NOT EXISTS (SELECT 1 "
+                    "FROM unnest(CAST(:tables AS text[])) AS required(name) "
+                    "WHERE to_regclass(required.name) IS NULL)"
+                ),
+                {"tables": tables},
+            )
+            if not schema_present:
+                return False
+            revisions = connection.scalars(text("SELECT version_num FROM alembic_version"))
+            return frozenset(revisions) == _expected_migration_heads()
+    finally:
+        probe_engine.dispose()
 
 
 def get_db() -> Generator[Session, None, None]:

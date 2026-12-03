@@ -63,6 +63,8 @@ def test_dockerignore_excludes_secrets_and_generated_data() -> None:
         "data/chroma/",
         "reports/",
         "tests/",
+        "CODEX_STARTER_PROMPT.txt",
+        "Maintenance_Copilot_V2_Codex_Handover_*.zip",
     }
 
     assert required_patterns <= patterns

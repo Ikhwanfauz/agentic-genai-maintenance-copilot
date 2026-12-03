@@ -28,6 +28,10 @@ data/*.sqlite3
 data/chroma/
 logs/
 
+# Local handover artifacts
+/CODEX_STARTER_PROMPT.txt
+/Maintenance_Copilot_V2_Codex_Handover_*.zip
+
 # Editors
 .vscode/
 .idea/

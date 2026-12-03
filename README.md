@@ -63,42 +63,15 @@ The engineering-document collection currently contains three source documents an
 
 ## Local setup
 
-Prerequisites:
+Use the [V2 PostgreSQL and Compose runbook](docs/postgresql-pgvector.md#v2-local-bootstrap-and-restart)
+to initialize a fresh synthetic database, then start the API and dashboard. Routine starts
+skip migrations, seeding, and document indexing. Embedding downloads are disabled in V2
+Compose. Any live model investigation requires its own credentials and approval.
 
-- Docker Desktop running with Linux containers.
-- An `.env` file with valid model-provider credentials.
-- Available ports `5432`, `8000`, and `8501`.
-
-For a new checkout, create the environment file:
-
-```cmd
-copy .env.example .env
-```
-
-Edit `.env` before starting. Replace the example database password and configure the selected model provider.
-
-For local Python commands, `DATABASE_URL` must use the same PostgreSQL credentials as Docker Compose. Inside the API container, Compose supplies the database hostname `postgres`.
-
-Do not overwrite an existing `.env` containing your credentials.
-
-For a fresh database:
-
-```cmd
-docker compose up -d --build --wait --wait-timeout 600
-docker compose ps
-```
-
-Open:
-
-- Dashboard: http://localhost:8501
-- API documentation: http://127.0.0.1:8000/docs
-- Health endpoint: http://127.0.0.1:8000/health
-
-The dashboard container connects to the API through `http://api:8000`.
-
-**Existing databases:** the current seed validator expects the original demonstration row counts. After creating additional work orders or approvals, set the API service's `INITIALIZE_APPLICATION_DATA` to `"false"` before recreating it. See the [demo guide](docs/demo-guide.md) for the procedure.
-
-The Docker API uses port `8000`; stop any separately running local Uvicorn process using that port.
+- Dashboard: http://127.0.0.1:18501
+- API documentation: http://127.0.0.1:18000/docs
+- API liveness: http://127.0.0.1:18000/health
+- API readiness: http://127.0.0.1:18000/ready
 
 ## Example investigation
 
