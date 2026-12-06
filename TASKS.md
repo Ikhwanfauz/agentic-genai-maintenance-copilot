@@ -26,7 +26,7 @@
 - [ ] T2.3 Apply deny-by-default authorization to all relevant FastAPI run create/read, approval, asset lookup and usage routes. Enforce `Operator: own` / `Supervisor: permitted org` scopes at data layer.
 - [ ] T2.4 Bind approval attribution to verified Supervisor principal; never trust `decided_by` text or client-provided role, user ID, headers alone.
 - [ ] T2.5 Address service/machine caller identity for Telegram/n8n and MCP, or safely disable those integrations pending a separate controlled adapter.
-- [ ] T2.6 Minimize sensitive fields sent to LLM/provider; sanitize public API errors and observability logs; plan/test controlled retention/cleanup for SQL, checkpoints and demo data.
+- [ ] T2.6 Minimize sensitive fields sent to the model, sanitize API errors and logs, verify the 30-day investigation access limit, and document the deferred physical cleanup and hosted recovery policies.
 - [ ] T2.7 Add misuse tests: unauthenticated, wrong role, wrong owner, stale/forged claims, expired sessions, direct API bypass, integration caller scope, public path isolation.
 
 **Acceptance:** unauthorized reads/writes denied by **FastAPI**; Operator cannot approve via crafted request; verified Supervisor audit identity; scoped access; safe log/error surface; no public self-registration by default; privacy policy demonstrably implemented and tested.
@@ -98,6 +98,7 @@
 - [ ] T7.4 Add/verify CI/CD build, tests, deploy gates, integration security checks and operational smoke checks. Do not push/deploy without explicit authorization.
 - [ ] T7.5 Verify publicly linked landing/guided demo, authenticated role flows, controlled paid model usage, concurrency and safety barriers. Optionally validate Telegram/n8n/MCP with separate credentials and explicit permission.
 - [ ] T7.6 Publish documentation only after review: README, architecture, threat boundaries, demo walkthrough, limitations, tested performance metrics and portfolio links.
+- [ ] T7.7 Before public release, implement and verify scheduled SQL, log and checkpoint cleanup after M3 persistence is stable. Exclude approval audit history. Exercise maintainer-controlled account recovery, verify Supervisor identity before MFA reset, and require secure single use if recovery codes are enabled.
 
 **Acceptance:** reachable verified live URL; public guided demo responds without login/paid calls; no exposed secrets or shared original resources; restricted live AI runs within approved limits; secure role enforcement, monitoring, rollback and written runbook. If real deployment cannot be validated, mark M7 **incomplete** rather than claiming success.
 

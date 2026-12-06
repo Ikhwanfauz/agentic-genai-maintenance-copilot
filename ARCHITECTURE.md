@@ -68,6 +68,8 @@ flowchart TD
 - Synthetic-only industrial records for public hosted demo. Minimize operator/technician personal fields; restrict queries/tools/results to user's scope. Do not send secrets or unnecessary personally identifying fields to LLM provider.
 - Apply redaction to exceptions, logs, prompt metadata, usage traces and errors; do not expose raw internal exception strings to unauthorised clients.
 - Set configurable retention and controlled cleanup for runs, tool payloads, logs, checkpoints and demo records. Protect backup access and document separate backup retention; do not silently delete legally/audit-relevant approval history.
+- Keep the M2 30-day investigation access limit. Defer physical SQL, log and checkpoint cleanup until M3 persistence is stable, then implement and verify scheduled cleanup before M7 public release. Exclude approval audit history from routine cleanup.
+- Use a controlled maintainer process for hosted account recovery. Disable public registration and unrestricted password resets. Verify identity before resetting Supervisor MFA. Securely handle any recovery codes and enforce single use. Test hosted recovery before M7 public release.
 - Keep all provider keys, DB passwords and integration secrets on server-side environment/secret stores; no `.env` in git or generated handover.
 
 ## 4. AI reliability, observability and budgets

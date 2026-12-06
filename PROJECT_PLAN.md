@@ -77,7 +77,8 @@ M4 can be developed against typed mocks and synthetic demo fixtures, but **never
 | --- | --- | --- |
 | Auth provider/library; verified session-to-FastAPI trust model | Before M2 coding | Compare a small shortlist on price, deploy compatibility, secure server verification, testing |
 | Identity ownership model / demo account provisioning | Before M2 coding | Single organisation; Operator own records, Supervisor relevant organisation records; deny by default |
-| Retention windows, deletion policy for approvals/backups | Before M2 privacy implementation | Define safe configurable demo expiry; preserve required audit history; no silent destructive cleanup |
+| Investigation access and physical retention | Owner locked at M2 review | Keep the 30-day access limit. Implement and verify scheduled SQL, log and checkpoint cleanup after M3 persistence stabilizes and before M7 public release. Exclude approval audit history. Keep backup retention separate. |
+| Hosted account recovery | Owner locked at M2 review | Maintainer-controlled recovery, verified identity for Supervisor MFA reset, and securely handled single-use codes if enabled. Public registration and unrestricted password reset stay disabled. Test before M7 public release. |
 | Approval failure boundary and source-of-truth reconciliation | Before M3 | Design state machine and compare retry/lock/checkpoint mechanisms |
 | Exact guided interactions, synthetic cases and design polish | Before M4 | 1–3 curated meaningful scenarios, accessible responsive UX; no fake live status |
 | Model/provider, price table, per-run and shared budgets | Before M5/live tests | Explicit owner budget; price source/date; no unbounded usage |

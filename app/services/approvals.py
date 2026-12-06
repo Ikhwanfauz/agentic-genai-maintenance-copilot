@@ -111,6 +111,7 @@ def decide_work_order_approval(
     decision_input: WorkOrderApprovalDecisionInput,
     *,
     decision_clock: ApprovalDecisionClock = utc_now,
+    actor_id: str | None = None,
 ) -> WorkOrderApprovalDecisionOutput:
     try:
         work_order = database_session.get(
@@ -176,6 +177,7 @@ def decide_work_order_approval(
 
         approval.decision = decision_input.decision
         approval.decided_by = decision_input.decided_by
+        approval.decided_by_principal_id = actor_id
         approval.decided_at = decided_at
         approval.decision_reason = decision_input.decision_reason
         work_order.status = _work_order_status_for(decision_input.decision)

@@ -5,6 +5,7 @@ from typing import TypeAlias
 from sqlalchemy.orm import Session
 
 from app.agent.state import AgentState
+from app.core.privacy import WORKFLOW_FAILURE
 from app.models.agent_log import AgentStep
 from app.models.common import utc_now
 from app.models.enums import (
@@ -86,7 +87,7 @@ def _persist_step(
                     completed_at,
                 ),
                 error_type=(type(error).__name__[:150] if error is not None else None),
-                error_message=(str(error)[:4000] if error is not None else None),
+                error_message=(WORKFLOW_FAILURE if error is not None else None),
             ),
         )
 
@@ -136,10 +137,8 @@ def create_observed_node(
                         started_at,
                         completed_at,
                     )
-            except Exception as observability_error:
-                error.add_note(
-                    f"Agent-step observability persistence also failed: {observability_error}"
-                )
+            except Exception:
+                error.add_note("Agent-step observability persistence also failed.")
 
             raise
 

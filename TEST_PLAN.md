@@ -69,6 +69,8 @@ output and test reports.
 | M6 | Benchmarks | Reproducible baseline vs V2 with environment, workload, sample sizes and uncertainty | PASS |
 | M7 | Public release | HTTPS, frontend availability, guided demo, auth gates, synthetic DB, no exposed secrets | PASS |
 | M7 | Operations | Isolated deployment, rollback/restart, health/monitoring, spend guard, runbook | PASS |
+| M7 | Scheduled retention | Verify SQL, log and checkpoint cleanup on isolated data after M3 persistence stabilizes. Confirm the 30-day access limit still works and approval audit history is preserved. | PASS |
+| M7 | Hosted account recovery | Exercise the maintainer workflow, deny unverified Supervisor MFA resets and public self-service, and verify secure single use if recovery codes are enabled. | PASS |
 
 ## 5. Security/role acceptance matrix
 

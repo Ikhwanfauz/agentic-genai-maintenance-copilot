@@ -25,7 +25,7 @@ class AgentApiModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class AgentInvestigationStartRequest(AgentApiModel):
+class InvestigationRequest(AgentApiModel):
     user_query: str = Field(
         min_length=1,
         max_length=4000,
@@ -35,11 +35,6 @@ class AgentInvestigationStartRequest(AgentApiModel):
         min_length=5,
         max_length=20,
         pattern=r"^[A-Z][A-Z0-9]*-\d{3}$",
-    )
-    thread_id: str | None = Field(
-        default=None,
-        min_length=1,
-        max_length=100,
     )
     max_iterations: int = Field(
         default=6,
@@ -63,6 +58,10 @@ class AgentInvestigationStartRequest(AgentApiModel):
 
         return value
 
+
+class AgentInvestigationStartRequest(InvestigationRequest):
+    thread_id: str | None = Field(default=None, min_length=1, max_length=100)
+
     @field_validator("thread_id", mode="before")
     @classmethod
     def normalize_thread_id(cls, value: object) -> object:
@@ -72,16 +71,12 @@ class AgentInvestigationStartRequest(AgentApiModel):
         return value
 
 
-class AgentApprovalDecisionRequest(AgentApiModel):
+class ApprovalDecisionRequest(AgentApiModel):
     request_version: int = Field(gt=0)
     decision: Literal[
         ApprovalDecision.APPROVED,
         ApprovalDecision.REJECTED,
     ]
-    decided_by: str = Field(
-        min_length=1,
-        max_length=100,
-    )
     decision_reason: str = Field(
         min_length=5,
         max_length=2000,
@@ -90,7 +85,6 @@ class AgentApprovalDecisionRequest(AgentApiModel):
     approval_scope: Literal["execute_work_order"] = "execute_work_order"
 
     @field_validator(
-        "decided_by",
         "decision_reason",
         mode="before",
     )
@@ -100,6 +94,15 @@ class AgentApprovalDecisionRequest(AgentApiModel):
             return " ".join(value.split())
 
         return value
+
+
+class AgentApprovalDecisionRequest(ApprovalDecisionRequest):
+    decided_by: str = Field(min_length=1, max_length=100)
+
+    @field_validator("decided_by", mode="before")
+    @classmethod
+    def normalize_actor(cls, value: object) -> object:
+        return " ".join(value.split()) if isinstance(value, str) else value
 
 
 class AgentRunResponse(AgentApiModel):

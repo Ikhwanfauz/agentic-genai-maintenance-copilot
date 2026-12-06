@@ -140,7 +140,7 @@ def test_observed_node_records_failure_and_reraises_original_error(
         assert step is not None
         assert step.status == AgentStepStatus.FAILED
         assert step.error_type == "RuntimeError"
-        assert step.error_message == "Diagnosis model unavailable."
+        assert step.error_message == "The agent workflow could not be completed."
         assert step.duration_ms == 25
 
 

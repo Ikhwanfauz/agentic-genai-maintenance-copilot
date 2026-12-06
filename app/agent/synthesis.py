@@ -47,12 +47,12 @@ def create_synthesize_diagnosis_node(
                 if isinstance(response, MaintenanceDiagnosis)
                 else MaintenanceDiagnosis.model_validate(response)
             )
-        except ValidationError as error:
+        except ValidationError:
             return {
                 "status": AgentStatus.FAILED,
                 "route": AgentRoute.END,
                 "visited_nodes": ["synthesize_diagnosis"],
-                "error": f"Structured diagnosis validation failed: {error}",
+                "error": "Structured diagnosis validation failed.",
                 "diagnosis": None,
             }
 

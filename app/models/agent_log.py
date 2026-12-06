@@ -71,6 +71,9 @@ class AgentRun(Base):
         index=True,
         nullable=False,
     )
+    owner_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("auth_principals.id", ondelete="RESTRICT"), index=True
+    )
     user_query: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[AgentRunStatus] = mapped_column(
         SQLEnum(

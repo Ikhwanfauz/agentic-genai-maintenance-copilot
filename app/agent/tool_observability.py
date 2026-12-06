@@ -12,6 +12,7 @@ from app.agent.observability import (
     ObservedNodeSuccess,
 )
 from app.agent.state import AgentState
+from app.core.privacy import TOOL_FAILURE, minimize_payload
 from app.models.agent_log import AgentStep
 from app.models.enums import ToolCallStatus
 from app.schemas.observability import ToolCallRecordInput
@@ -114,7 +115,7 @@ def create_tool_call_observer(
             status = ToolCallStatus.FAILED
             result_json = None
             error_type = "ToolExecutionError"
-            error_message = str(message.content)[:4000]
+            error_message = TOOL_FAILURE
         else:
             status = ToolCallStatus.SUCCEEDED
             result_json = _parse_success_result(
@@ -130,8 +131,8 @@ def create_tool_call_observer(
                     run_id=state["run_id"],
                     step_id=step.id,
                     tool_name=tool_name,
-                    arguments_json=arguments,
-                    result_json=result_json,
+                    arguments_json=minimize_payload(arguments),
+                    result_json=minimize_payload(result_json),
                     status=status,
                     is_state_changing=False,
                     started_at=started_at,

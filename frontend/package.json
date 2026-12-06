@@ -1,0 +1,27 @@
+{
+  "name": "maintenance-copilot-auth",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev --hostname 127.0.0.1",
+    "build": "next build",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.ts",
+    "migrate:test": "node --env-file-if-exists=.env.local scripts/prepare-test-auth.ts",
+    "invite:test": "node --env-file-if-exists=.env.local scripts/provision-test-account.ts"
+  },
+  "dependencies": {
+    "better-auth": "1.7.29",
+    "next": "16.5.0",
+    "pg": "8.23.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "@types/pg": "^8",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "typescript": "^5.9"
+  }
+}

@@ -9,7 +9,9 @@ from contextlib import (
 )
 from threading import Lock
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 
 from app.agent.runtime import (
     AgentRuntime,
@@ -76,6 +78,23 @@ def create_app(
     application.state.agent_runtime_context = None
     application.state.agent_runtime_factory = runtime_factory or create_default_agent_runtime
     application.state.agent_runtime_lock = Lock()
+
+    @application.exception_handler(RequestValidationError)
+    async def invalid_request(_request: Request, _error: RequestValidationError) -> JSONResponse:
+        return JSONResponse({"detail": "Invalid request."}, status_code=422)
+
+    @application.middleware("http")
+    async def safe_http_boundary(request: Request, call_next):
+        try:
+            response = await call_next(request)
+        except Exception as error:
+            logger.error("Unhandled application error (%s)", type(error).__name__)
+            response = JSONResponse(
+                {"detail": "The request could not be completed."}, status_code=500
+            )
+        if request.url.path.startswith(("/agent/", "/assets/")):
+            response.headers["Cache-Control"] = "no-store"
+        return response
 
     application.include_router(health_router)
     application.include_router(agent_router)

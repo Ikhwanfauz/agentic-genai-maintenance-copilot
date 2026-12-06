@@ -4,20 +4,25 @@ from fastapi import (
     APIRouter,
     Depends,
     HTTPException,
+    Request,
     status,
 )
 from sqlalchemy.orm import Session
 
+from app.api.auth import require_owned_run, require_principal, require_supervisor
 from app.api.dependencies import get_agent_graph
 from app.core.config import get_settings
+from app.core.privacy import WORKFLOW_FAILURE, redact_text
 from app.db.session import get_db
+from app.models.principal import Principal
 from app.schemas.agent_api import (
     AgentApprovalDecisionRequest,
     AgentInvestigationStartRequest,
     AgentRunResponse,
+    ApprovalDecisionRequest,
+    InvestigationRequest,
 )
 from app.services.agent_workflows import (
-    AgentGraph,
     decide_agent_run_approval,
     get_agent_run,
     start_agent_investigation,
@@ -42,10 +47,8 @@ DatabaseSession = Annotated[
     Session,
     Depends(get_db),
 ]
-AgentGraphDependency = Annotated[
-    AgentGraph,
-    Depends(get_agent_graph),
-]
+CurrentPrincipal = Annotated[Principal, Depends(require_principal)]
+ApprovalPrincipal = Annotated[Principal, Depends(require_supervisor)]
 
 
 def _raise_http_error(
@@ -54,7 +57,7 @@ def _raise_http_error(
     if isinstance(error, AgentRunNotFoundError):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(error),
+            detail="Investigation not found.",
         ) from error
 
     if isinstance(
@@ -79,7 +82,7 @@ def _raise_http_error(
     ):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=str(error),
+            detail="The operation conflicts with the current workflow state.",
         ) from error
 
     if isinstance(
@@ -107,9 +110,10 @@ def _raise_http_error(
     summary="Start a maintenance investigation",
 )
 def start_investigation(
-    request: AgentInvestigationStartRequest,
+    request: InvestigationRequest,
+    http_request: Request,
+    principal: CurrentPrincipal,
     database_session: DatabaseSession,
-    graph: AgentGraphDependency,
 ) -> AgentRunResponse:
     settings = get_settings()
     model_name = (
@@ -119,13 +123,15 @@ def start_investigation(
     )
 
     try:
-        return start_agent_investigation(
+        result = start_agent_investigation(
             database_session,
-            graph,
-            request,
+            get_agent_graph(http_request),
+            AgentInvestigationStartRequest.model_validate(request.model_dump()),
+            owner_id=principal.id,
             model_provider=settings.llm_provider,
             model_name=model_name,
         )
+        return _safe_response(result)
     except AgentWorkflowServiceError as error:
         _raise_http_error(error)
 
@@ -137,15 +143,18 @@ def start_investigation(
 )
 def read_agent_run(
     run_id: str,
+    http_request: Request,
+    principal: CurrentPrincipal,
     database_session: DatabaseSession,
-    graph: AgentGraphDependency,
 ) -> AgentRunResponse:
+    require_owned_run(database_session, run_id, principal)
     try:
-        return get_agent_run(
+        result = get_agent_run(
             database_session,
-            graph,
+            get_agent_graph(http_request),
             run_id,
         )
+        return _safe_response(result)
     except AgentWorkflowServiceError as error:
         _raise_http_error(error)
 
@@ -157,19 +166,33 @@ def read_agent_run(
 )
 def decide_run_approval(
     run_id: str,
-    request: AgentApprovalDecisionRequest,
+    request: ApprovalDecisionRequest,
+    http_request: Request,
+    supervisor: ApprovalPrincipal,
     database_session: DatabaseSession,
-    graph: AgentGraphDependency,
 ) -> AgentRunResponse:
+    require_owned_run(database_session, run_id, supervisor)
     try:
-        return decide_agent_run_approval(
+        result = decide_agent_run_approval(
             database_session,
-            graph,
+            get_agent_graph(http_request),
             run_id,
-            request,
+            AgentApprovalDecisionRequest(
+                **request.model_dump(exclude={"decision_reason"}),
+                decision_reason=redact_text(request.decision_reason),
+                decided_by=supervisor.id,
+            ),
+            actor_id=supervisor.id,
         )
+        return _safe_response(result)
     except (
         AgentWorkflowServiceError,
         WorkOrderServiceError,
     ) as error:
         _raise_http_error(error)
+
+
+def _safe_response(result: AgentRunResponse) -> AgentRunResponse:
+    if result.error_message is not None:
+        return result.model_copy(update={"error_message": WORKFLOW_FAILURE})
+    return result

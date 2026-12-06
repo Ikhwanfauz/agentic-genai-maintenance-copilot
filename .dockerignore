@@ -26,6 +26,7 @@ data/chroma/
 
 reports/
 tests/
+frontend/
 CODEX_STARTER_PROMPT.txt
 Maintenance_Copilot_V2_Codex_Handover_*.zip
 

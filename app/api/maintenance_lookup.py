@@ -6,6 +6,8 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api.auth import require_principal
+from app.core.privacy import minimize_payload
 from app.db.session import get_db
 from app.models.asset import Asset
 from app.models.enums import DataQuality, SensorType
@@ -14,7 +16,7 @@ from app.schemas.maintenance import MaintenanceHistoryInput, MaintenanceHistoryO
 from app.tools.exceptions import AssetNotFoundError
 from app.tools.maintenance import query_maintenance_history
 
-router = APIRouter(tags=["maintenance"])
+router = APIRouter(tags=["maintenance"], dependencies=[Depends(require_principal)])
 
 
 @router.get("/assets/{asset_code}/last-service", response_model=MaintenanceHistoryOutput)
@@ -23,10 +25,11 @@ def get_last_service(
     database_session: Annotated[Session, Depends(get_db)],
 ) -> MaintenanceHistoryOutput:
     try:
-        return query_maintenance_history(
+        result = query_maintenance_history(
             database_session,
             MaintenanceHistoryInput(asset_code=asset_code, limit=1),
         )
+        return MaintenanceHistoryOutput.model_validate(minimize_payload(result.model_dump()))
     except AssetNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Asset not found.") from exc
 

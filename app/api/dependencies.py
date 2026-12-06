@@ -56,8 +56,8 @@ def get_agent_graph(
             runtime_context = runtime_factory()
             runtime = runtime_context.__enter__()
         except Exception as error:
-            logger.exception("Agent workflow runtime initialization failed")
-            raise _runtime_unavailable() from error
+            logger.error("Agent workflow runtime initialization failed (%s)", type(error).__name__)
+            raise _runtime_unavailable() from None
 
         application_state.agent_runtime_context = runtime_context
         application_state.agent_graph = runtime.graph

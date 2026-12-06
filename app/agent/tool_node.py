@@ -7,6 +7,7 @@ from langgraph.prebuilt import ToolNode
 from app.agent.evidence import collect_tool_evidence
 from app.agent.policy import evaluate_evidence_coverage
 from app.agent.state import AgentState, AgentStatus
+from app.core.privacy import TOOL_FAILURE
 
 
 def create_execute_tools_node(
@@ -14,7 +15,7 @@ def create_execute_tools_node(
 ) -> Callable[[AgentState], dict[str, object]]:
     tool_node = ToolNode(
         list(tools),
-        handle_tool_errors=True,
+        handle_tool_errors=TOOL_FAILURE,
     )
 
     def execute_tools(state: AgentState) -> dict[str, object]:

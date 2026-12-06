@@ -1,7 +1,8 @@
 # V2 Handover — Current State and Session Protocol
 
-**Last handover update:** 2026-12-03 (Asia/Kuala_Lumpur)  
-**Phase:** M1 local acceptance checks passed. Owner sign-off is pending.
+**Last handover update:** 2026-12-06 (Asia/Kuala_Lumpur)
+
+**Phase:** M1 complete. M2 isolated PostgreSQL and end-to-end security checks passed. Owner review is pending.
 
 ## 1. Fast orientation
 
@@ -202,4 +203,205 @@ application restart and data persistence checks passed.
   with the existing unstaged M1 changes. This batch updated only this handover.
   No commit, push, image pull, model download, paid call, or deployment occurred.
 
-**Current status:** M1 is ready for owner sign-off. M2 requires explicit owner approval.
+**Status at the M1 checkpoint:** Local HTTP regression passed. The owner subsequently
+confirmed M1 acceptance, push of `9574e29`, and all three passing GitHub Actions
+checks. Keep the existing pull request in draft.
+
+## 10. M2 authentication, RBAC and privacy
+
+- Owner approved Better Auth with PostgreSQL and minimal Next.js authentication.
+  The app handles invite-only sign-in, fixed-lifetime HttpOnly sessions, TOTP
+  enrollment and a same-origin server proxy. FastAPI independently verifies
+  Ed25519 tokens and resolves the current role and active account. Operator
+  access is owner-scoped. Supervisor approvals require fresh TOTP and are
+  attributed to the verified local principal. Learn the setup, environment
+  variables and test commands in [the M2 runbook](docs/m2-authentication.md).
+- The additive Alembic revision `4b8f2c1d7e90` adds local principals, a per-account
+  MFA attempt counter, nullable investigation owners and nullable audit actors.
+  It performs no historical backfill. The Better Auth migration and synthetic
+  provisioning scripts require the isolated V2 test PostgreSQL identity before
+  writes. No original, shared, V2-dev or production database was used.
+- Public API requests cannot supply thread IDs or approval identities. The
+  application scopes runs before graph access and leaves legacy ownerless runs
+  inaccessible. Streamlit protected forms and direct MCP actions are disabled.
+  Anonymous Telegram and n8n requests are rejected by FastAPI.
+- Temporary investigation access defaults to 30 days. The runbook documents
+  physical retention planning and the hosted account recovery policy.
+  Historical approval attribution and audit records are preserved.
+- Offline database checks passed. `python -m alembic upgrade 6f4506da2226`
+  followed by `python -m alembic upgrade head` in disposable SQLite preserved
+  a pre-existing ownerless row and verified the new audit foreign key.
+  `python -m alembic upgrade 6f4506da2226:head --sql` emitted the expected
+  additive PostgreSQL DDL without opening a connection.
+- The bounded offline regression finished with **560 passed, 0 failed and
+  5 PostgreSQL skipped** in 83.31 seconds. Command was `python -m pytest -q -p
+  no:cacheprovider --basetemp <isolated-test-directory> -o
+  faulthandler_timeout=60`, with `RUN_POSTGRES_TESTS=0`, offline model settings,
+  temporary checkpoint storage and a 150-second process limit. The approved
+  run outside the Windows sandbox allowed local TestClient loopback.
+  `npm test` passed 3 of 3 using real Better Auth with in-memory SQLite.
+  `npm run typecheck`, the offline `npm run build`, `ruff check --no-cache .`,
+  `ruff format --check --no-cache .` and `git diff --check` passed.
+- Isolated PostgreSQL acceptance is blocked. The command-specific read-only
+  inspection of `maintenance-copilot-v2-test-postgres-1` could not open the
+  Docker Desktop Linux Engine pipe outside the sandbox. The PostgreSQL
+  Alembic migration, Better Auth schema/provisioning, integrated sign-in and
+  approval through the Next.js proxy, and five pgvector tests still need
+  execution against the verified V2 test target. No PostgreSQL writes occurred.
+- All edits are unstaged on `upgrade/v2` at `9574e29`. No commits, pushes,
+  merges, paid inference, downloads of AI models or deployment were performed.
+  M3 approval reliability and PostgreSQL checkpoints remain a separate gate.
+
+### M2 PostgreSQL verification batch — 2026-12-06
+
+- **Blocked before migration.** `docker --context desktop-linux version
+  --format '{{.Server.Version}}'` failed both inside and outside the sandbox.
+  Windows reported that the `dockerDesktopLinuxEngine` named pipe did not
+  exist. The V2 test Compose file declares the expected test project,
+  database, role and loopback port. Live resource and database identity checks
+  remain pending. No credentials were loaded, no service was started and no
+  connection or database write was attempted.
+- **Results for this batch:** Migration not run. Zero tests passed or failed.
+  The five PostgreSQL cases and related M2 security cases were not run. Prior
+  offline results are recorded above. The existing pgvector suite replaces and
+  deletes only its UUID-named synthetic fixtures. Before retrying, confirm the
+  deletion restriction permits those fixture-only operations or use a reviewed
+  rollback-only test setup.
+- **End-to-end authentication still pending.** Once the Linux Engine is
+  reachable, verify the isolated test database and apply the M2 Alembic
+  migration. Separately authorize the Better Auth test schema, synthetic
+  Operator and Supervisor accounts, and temporary loopback-only Next.js and
+  FastAPI processes. Generate a test-only Better Auth secret and account
+  credentials locally, enrol the Supervisor in TOTP, and use matching issuer,
+  audience and JWKS settings. Use a deterministic workflow fixture to verify
+  the full sign-in, scope enforcement and approval path without paid inference.
+
+### M2 PostgreSQL and end-to-end verification — resumed 2026-12-06
+
+- Docker Linux Engine `29.6.1` responded to the approved read-only command
+  outside the sandbox. The already-running PostgreSQL container was healthy.
+  Compose resolution and live inspection matched `maintenance-copilot-v2-test`,
+  `maintenance-copilot-v2-test_default`, `maintenance-copilot-v2-test_pgdata`
+  and `127.0.0.1:15432`. Host and container read-only SQL matched the approved
+  database, role and PostgreSQL system identifier. The database credentials
+  were loaded privately from `.env.v2-test`; no restart was needed.
+- `python -m alembic upgrade head` passed on the isolated V2 test database.
+  Revision `4b8f2c1d7e90`, pgvector, the nullable columns, restrictive foreign
+  keys and MFA storage verified. Fingerprints of all 10 existing application
+  tables matched across the migration and again after the pgvector tests.
+- `RUN_POSTGRES_TESTS=1 python -m pytest -q -p no:cacheprovider tests/test_pgvector_store.py`
+  passed **5 of 5** in 1.42 seconds using uniquely named fixtures. The focused
+  offline pytest run of `tests/test_m2_access.py`, `tests/test_agent_api_journey.py`,
+  `tests/test_agent_approval_pause.py` and `tests/test_ui_dashboard.py` passed
+  **41 of 41** in 44.54 seconds with temporary SQLite and no model calls.
+- **End-to-end PASS.** The test-only Better Auth migration and provisioning
+  scripts created schema `better_auth` and synthetic Operator, peer Operator
+  and Supervisor accounts. Temporary `next start --hostname 127.0.0.1` and
+  `python -m uvicorn` listeners exercised Better Auth → JWKS → FastAPI →
+  PostgreSQL with the existing deterministic approval-journey graph fixture.
+  Verified invite-only sign-in, session cookie handling and sign-out, no
+  browser bearer token, forged-token and wrong-origin rejection, server-owned
+  checkpoint identifiers, same-owner reads, cross-owner denial, Supervisor
+  scope, Supervisor MFA sign-in and approval, denial with missing/invalid
+  TOTP or an Operator role, persisted verified approval identity, and
+  immediate rejection of a deactivated account's existing session.
+- The first attempt hit Better Auth's shared sign-in limit. The retry waited
+  the 10-second window and retired only the one signing key identified as
+  belonging to the first synthetic attempt. No product code changes were
+  needed. Temporary listeners stopped and synthetic principals from both
+  attempts were disabled. The test-only schema and identifiable synthetic
+  records remain in the disposable database. No pre-existing records were
+  deleted, and no original or V2-dev database was used.
+- No remaining blocker for local M2 security verification. Hosted HTTPS
+  configuration and account operations remain deployment work. No changes
+  were staged, and M3 was outside this batch.
+
+### M2 final policy and review — 2026-12-06
+
+- Owner locked a 30-day investigation access limit. Scheduled physical cleanup
+  for SQL, logs and checkpoints is deferred until M3 persistence is stable and
+  is a release gate before M7. Approval audit history is excluded from routine
+  cleanup. File rotation keeps previous files. The final review removed the
+  optional log backup pruning to comply with the locked policy.
+- Hosted recovery will be maintainer-controlled. Public registration and
+  unrestricted password reset are disabled. Supervisor MFA reset requires
+  identity verification. If used, recovery codes must be secured and single-use.
+  Hosted recovery is deferred and must be tested before M7 public release.
+- The repository remains on `upgrade/v2` at M1 commit `9574e29` with the M2
+  changes unstaged. The acceptance evidence above records the isolated
+  PostgreSQL and browser-flow run. This final review used offline checks and
+  performed no PostgreSQL, Docker or retention operations.
+- Final offline checks passed. The focused four-file pytest command above
+  passed 41 of 41 in 16.41 seconds. The log configuration check verified the
+  30-day access default and rotation without pruning. `npm test` passed 3 of 3,
+  including the recovery route exclusions and the rejection of repeat TOTP
+  enrolment. `npm run typecheck`, Ruff lint and format, and `git diff --check`
+  passed. The review checked the candidate paths and diff for credential
+  patterns, database and checkpoint files, and generated artifacts. No
+  matches requiring exclusion were present in the candidate set.
+
+#### Exact files recommended for the owner's M2 commit (57)
+
+```text
+.dockerignore
+.gitignore
+ARCHITECTURE.md
+HANDOVER.md
+PROJECT_PLAN.md
+TASKS.md
+TEST_PLAN.md
+app/agent/approval.py
+app/agent/observability.py
+app/agent/synthesis.py
+app/agent/tool_adapters.py
+app/agent/tool_node.py
+app/agent/tool_observability.py
+app/api/auth.py
+app/api/dependencies.py
+app/api/maintenance_lookup.py
+app/api/routes/agent.py
+app/core/config.py
+app/core/logging.py
+app/core/privacy.py
+app/main.py
+app/mcp_server.py
+app/models/__init__.py
+app/models/agent_log.py
+app/models/approval.py
+app/models/principal.py
+app/schemas/agent_api.py
+app/services/agent_workflows.py
+app/services/approvals.py
+app/ui/dashboard.py
+docs/m2-authentication.md
+frontend/app/api/auth/[...path]/route.ts
+frontend/app/api/backend/[...path]/route.ts
+frontend/app/layout.tsx
+frontend/app/page.tsx
+frontend/lib/auth-boundary.ts
+frontend/lib/auth.ts
+frontend/package-lock.json
+frontend/package.json
+frontend/scripts/prepare-test-auth.ts
+frontend/scripts/provision-test-account.ts
+frontend/scripts/test-database.ts
+frontend/tests/auth.test.ts
+frontend/tsconfig.json
+migrations/versions/4b8f2c1d7e90_add_m2_auth_principals.py
+requirements.txt
+tests/test_agent_api_journey.py
+tests/test_agent_api_routes.py
+tests/test_agent_app_runtime.py
+tests/test_agent_approval_pause.py
+tests/test_agent_graph_observability.py
+tests/test_agent_observability.py
+tests/test_agent_workflow_service.py
+tests/test_health.py
+tests/test_m2_access.py
+tests/test_observability_journey.py
+tests/test_ui_dashboard.py
+```
+
+Exclude all real environment and credential files, keys and TOTP material,
+database/checkpoint files and dumps, logs, temporary validation notes, cache
+and build output, installed dependencies, the starter prompt and handover ZIP.

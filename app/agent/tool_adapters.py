@@ -5,6 +5,7 @@ from typing import Any
 from langchain_core.tools import BaseTool, StructuredTool
 from sqlalchemy.orm import Session
 
+from app.core.privacy import minimize_payload
 from app.rag.embeddings import EmbeddingProvider
 from app.rag.vector_store import SQLVectorStore
 from app.schemas.asset import AssetDetailsInput
@@ -36,7 +37,7 @@ def build_investigation_tools(
 
         try:
             result = get_asset_details(database_session, tool_input)
-            return result.model_dump(mode="json")
+            return minimize_payload(result.model_dump(mode="json"))
         finally:
             database_session.close()
 
@@ -46,7 +47,7 @@ def build_investigation_tools(
 
         try:
             result = query_maintenance_history(database_session, tool_input)
-            return result.model_dump(mode="json")
+            return minimize_payload(result.model_dump(mode="json"))
         finally:
             database_session.close()
 
@@ -56,7 +57,7 @@ def build_investigation_tools(
 
         try:
             result = analyze_sensor_data(database_session, tool_input)
-            return result.model_dump(mode="json")
+            return minimize_payload(result.model_dump(mode="json"))
         finally:
             database_session.close()
 
@@ -68,7 +69,7 @@ def build_investigation_tools(
             dependencies.engineering_docs_collection,
             tool_input,
         )
-        return result.model_dump(mode="json")
+        return minimize_payload(result.model_dump(mode="json"))
 
     return [
         StructuredTool.from_function(

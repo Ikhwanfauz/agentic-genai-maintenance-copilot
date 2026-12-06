@@ -7,12 +7,14 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from app.api.auth import require_principal, require_supervisor
 from app.api.routes.agent import router
 from app.db.session import get_db
 from app.models.enums import (
     AgentRunStatus,
     ApprovalDecision,
 )
+from app.models.principal import Principal, PrincipalRole
 from app.schemas.agent_api import (
     AgentApprovalDecisionRequest,
     AgentInvestigationStartRequest,
@@ -53,6 +55,13 @@ def create_completed_response(
     )
 
 
+def allow_fixture_principal(application: FastAPI, database_session: Mock) -> None:
+    principal = Principal(id="fixture-supervisor", role=PrincipalRole.SUPERVISOR, active=True)
+    application.dependency_overrides[require_principal] = lambda: principal
+    application.dependency_overrides[require_supervisor] = lambda: principal
+    database_session.scalar.return_value = "api-run-001"
+
+
 @pytest.fixture
 def api_dependencies() -> tuple[
     FastAPI,
@@ -69,6 +78,7 @@ def api_dependencies() -> tuple[
         yield database_session
 
     application.dependency_overrides[get_db] = override_database_session
+    allow_fixture_principal(application, database_session)
 
     return (
         application,
@@ -96,7 +106,6 @@ def test_start_investigation_endpoint_returns_created_response(
             json={
                 "user_query": ("Investigate unusual P-101 vibration."),
                 "asset_code": "p-101",
-                "thread_id": "api-thread-001",
             },
         )
 
@@ -112,6 +121,8 @@ def test_start_investigation_endpoint_returns_created_response(
         AgentInvestigationStartRequest,
     )
     assert called_arguments[2].asset_code == "P-101"
+    assert called_arguments[2].thread_id is None
+    assert service.call_args.kwargs["owner_id"] == "fixture-supervisor"
 
 
 def test_read_agent_run_endpoint_returns_status(
@@ -160,7 +171,6 @@ def test_approval_endpoint_passes_typed_human_decision(
             json={
                 "request_version": 1,
                 "decision": "approved",
-                "decided_by": "maintenance-supervisor",
                 "decision_reason": ("Inspection plan reviewed and approved."),
             },
         )
@@ -176,6 +186,8 @@ def test_approval_endpoint_passes_typed_human_decision(
         AgentApprovalDecisionRequest,
     )
     assert called_arguments[3].decision == ApprovalDecision.APPROVED
+    assert called_arguments[3].decided_by == "fixture-supervisor"
+    assert service.call_args.kwargs["actor_id"] == "fixture-supervisor"
 
 
 def test_read_agent_run_maps_missing_run_to_not_found(
@@ -197,7 +209,7 @@ def test_read_agent_run_maps_missing_run_to_not_found(
         )
 
     assert response.status_code == 404
-    assert response.json() == {"detail": "Agent run 'missing-run' was not found."}
+    assert response.json() == {"detail": "Investigation not found."}
 
 
 def test_approval_endpoint_maps_state_conflict(
@@ -219,13 +231,12 @@ def test_approval_endpoint_maps_state_conflict(
             json={
                 "request_version": 1,
                 "decision": "approved",
-                "decided_by": "maintenance-supervisor",
                 "decision_reason": ("Inspection plan reviewed and approved."),
             },
         )
 
     assert response.status_code == 409
-    assert response.json() == {"detail": "Agent run is not waiting for approval."}
+    assert response.json() == {"detail": "The operation conflicts with the current workflow state."}
 
 
 def test_agent_endpoint_requires_runtime_graph() -> None:
@@ -237,6 +248,7 @@ def test_agent_endpoint_requires_runtime_graph() -> None:
         yield database_session
 
     application.dependency_overrides[get_db] = override_database_session
+    allow_fixture_principal(application, database_session)
 
     with TestClient(application) as client:
         response = client.get(

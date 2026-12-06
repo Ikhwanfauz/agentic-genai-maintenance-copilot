@@ -11,6 +11,7 @@ from app.agent.state import (
     AgentStatus,
     create_initial_state,
 )
+from app.core.privacy import WORKFLOW_FAILURE, redact_text
 from app.models.agent_log import AgentRun
 from app.models.approval import Approval
 from app.models.enums import AgentRunStatus
@@ -164,7 +165,7 @@ def _validate_graph_result(
     )
 
     error_value = result.get("error")
-    error_message = str(error_value) if error_value is not None else None
+    error_message = WORKFLOW_FAILURE if error_value is not None else None
 
     public_status = _resolve_public_status(
         agent_status,
@@ -207,7 +208,7 @@ def _record_execution_failure(
         completed_at,
     )
     run.error_type = type(error).__name__
-    run.error_message = str(error)[:4000]
+    run.error_message = WORKFLOW_FAILURE
 
     _commit_run(
         database_session,
@@ -220,6 +221,7 @@ def start_agent_investigation(
     graph: AgentGraph,
     request: AgentInvestigationStartRequest,
     *,
+    owner_id: str | None = None,
     workflow_clock: WorkflowClock = utc_now,
     run_id_factory: RunIdFactory = generate_run_id,
     model_provider: str | None = None,
@@ -230,13 +232,15 @@ def start_agent_investigation(
     if not run_id:
         raise ValueError("The generated agent run ID must not be empty.")
 
-    thread_id = request.thread_id or run_id
+    thread_id = run_id if owner_id is not None else request.thread_id or run_id
     started_at = _normalize_utc_timestamp(workflow_clock())
 
+    user_query = redact_text(request.user_query)
     run = AgentRun(
         id=run_id,
         thread_id=thread_id,
-        user_query=request.user_query,
+        owner_id=owner_id,
+        user_query=user_query,
         status=AgentRunStatus.RUNNING,
         model_provider=model_provider,
         model_name=model_name,
@@ -248,7 +252,7 @@ def start_agent_investigation(
     )
 
     initial_state = create_initial_state(
-        request.user_query,
+        user_query,
         request.asset_code,
         max_iterations=request.max_iterations,
         run_id=run_id,
@@ -526,7 +530,7 @@ def _record_resume_failure(
     run.completed_at = None
     run.duration_ms = None
     run.error_type = type(error).__name__
-    run.error_message = str(error)[:4000]
+    run.error_message = WORKFLOW_FAILURE
 
     _commit_run(
         database_session,
@@ -540,6 +544,7 @@ def decide_agent_run_approval(
     run_id: str,
     request: AgentApprovalDecisionRequest,
     *,
+    actor_id: str | None = None,
     workflow_clock: WorkflowClock = utc_now,
 ) -> AgentRunResponse:
     run = _load_agent_run_record(
@@ -587,6 +592,7 @@ def decide_agent_run_approval(
         database_session,
         decision_input,
         decision_clock=workflow_clock,
+        actor_id=actor_id,
     )
     resume_payload = WorkOrderApprovalResume(
         run_id=run.id,
@@ -719,7 +725,7 @@ def _record_resume_failure(
     run.completed_at = None
     run.duration_ms = None
     run.error_type = type(error).__name__
-    run.error_message = str(error)[:4000]
+    run.error_message = WORKFLOW_FAILURE
 
     _commit_run(
         database_session,

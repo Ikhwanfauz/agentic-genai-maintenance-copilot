@@ -244,7 +244,7 @@ def test_graph_resumes_with_completed_human_decision(
         (
             "approval_scope",
             "review_only",
-            "execute_work_order",
+            "Approval response could not be validated.",
         ),
     ],
 )

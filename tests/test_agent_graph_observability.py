@@ -249,7 +249,7 @@ def test_agent_graph_persists_failed_model_node(
     assert steps[-1].step_type == AgentStepType.TOOL_SELECTION
     assert steps[-1].status == AgentStepStatus.FAILED
     assert steps[-1].error_type == "RuntimeError"
-    assert steps[-1].error_message == "Synthetic hosted-model failure."
+    assert steps[-1].error_message == "The agent workflow could not be completed."
     assert persisted_run.model_calls == 1
     assert persisted_run.prompt_tokens == 0
     assert persisted_run.completion_tokens == 0
@@ -354,7 +354,7 @@ def test_agent_graph_persists_handled_tool_failure(
     assert tool_calls[0].status == ToolCallStatus.FAILED
     assert tool_calls[0].result_json is None
     assert tool_calls[0].error_type == "ToolExecutionError"
-    assert "Synthetic asset database failure" in (tool_calls[0].error_message or "")
+    assert tool_calls[0].error_message == "The investigation tool failed."
 
 
 def test_agent_graph_counts_structured_diagnosis_without_raw_usage(
