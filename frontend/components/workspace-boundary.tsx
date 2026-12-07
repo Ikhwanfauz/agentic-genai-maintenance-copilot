@@ -1,7 +1,8 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { openWorkspaceSessionChannel, validWorkspaceContext, workspaceChangedHeader, workspaceContextHeader, WorkspaceScope } from "../lib/workspace-scope";
+import { workspaceRunPath, WorkspaceApprovalAttempts } from "../lib/workspace-approval";
+import { openWorkspaceSessionChannel, validWorkspaceContext, workspaceApprovalMfaHeader, workspaceChangedHeader, workspaceContextHeader, WorkspaceScope } from "../lib/workspace-scope";
 
 type ScopedResponse = { status: number; body: unknown; context: string };
 type WorkspaceClient = {
@@ -33,6 +34,7 @@ export function WorkspaceNotice({ status }: { status: number }) {
 
 export function WorkspaceBoundary({ context, children }: { context: string; children: ReactNode }) {
   const [scope] = useState(() => new WorkspaceScope(context));
+  const [approvalAttempts] = useState(() => new WorkspaceApprovalAttempts());
   const [failure, setFailure] = useState<number | null>(null);
   const [checking, setChecking] = useState(false);
   const content = useRef<HTMLDivElement>(null);
@@ -72,26 +74,45 @@ export function WorkspaceBoundary({ context, children }: { context: string; chil
   const request = useCallback<WorkspaceClient["request"]>(async (path, options, timeout = 8000) => {
     const gate = AbortSignal.any(options.signal ? [options.signal, scope.controller.signal] : [scope.controller.signal]);
     if (gate.aborted) return null;
+    const runId = options.method === "POST" ? workspaceRunPath(path, true) : null;
+    const attempt = runId ? approvalAttempts.begin(runId, options.body) : null;
+    const verification = !options.method || options.method === "GET"
+      ? approvalAttempts.verification(workspaceRunPath(path, false)) : null;
+    if (runId && !attempt) return { status: 409, body: { detail: "Refresh the approval before retrying." }, context: scope.context };
     let status = 503;
     let body: unknown = null;
+    let mfaDenied = false;
     try {
       const headers = new Headers(options.headers);
       headers.set(workspaceContextHeader, scope.context);
       const response = await fetch(path, { ...options, headers, cache: "no-store", redirect: "error",
         signal: AbortSignal.any([gate, AbortSignal.timeout(timeout)]) });
-      if (gate.aborted) return null;
-      if (response.status === 401 || response.status === 403) { discard(response.status); return null; }
+      if (gate.aborted) {
+        if (attempt) approvalAttempts.finish(attempt, status, body, mfaDenied);
+        return null;
+      }
+      mfaDenied = Boolean(attempt) && response.status === 403 && response.headers.get(workspaceApprovalMfaHeader) === "1";
+      if (response.status === 401 || (response.status === 403 && !mfaDenied)) { discard(response.status); return null; }
       if (response.headers.get(workspaceChangedHeader) === "1") { discard(409); return null; }
-      if (response.ok) body = await response.json();
+      if (response.ok || (attempt && response.status === 409) || mfaDenied) body = await response.json();
       status = response.status;
     } catch {
-      if (gate.aborted) return null;
+      if (gate.aborted) {
+        if (attempt) approvalAttempts.finish(attempt, status, body, mfaDenied);
+        return null;
+      }
     }
     // The proxy checked its request's cookie. Check the browser's current cookie too,
     // including after timeouts, before allowing a live or stale result to be displayed.
     const verified = await verify(gate);
-    return verified && !gate.aborted && scope.permits(verified) ? { status, body, context: verified } : null;
-  }, [discard, scope, verify]);
+    if (!verified || gate.aborted || !scope.permits(verified)) {
+      if (attempt) approvalAttempts.finish(attempt, 503, null, false);
+      return null;
+    }
+    if (attempt) approvalAttempts.finish(attempt, status, body, mfaDenied);
+    if (verification) approvalAttempts.confirm(verification, status === 200 ? body : null);
+    return { status, body, context: verified };
+  }, [approvalAttempts, discard, scope, verify]);
 
   useEffect(() => {
     let probe: AbortController | undefined;

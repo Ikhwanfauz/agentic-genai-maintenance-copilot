@@ -7,7 +7,9 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
+    LargeBinary,
     String,
     UniqueConstraint,
 )
@@ -43,3 +45,17 @@ class MfaAttempt(Base):
     )
     window_started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     attempts: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class ApprovalTotpReplayClaim(Base):
+    __tablename__ = "approval_totp_replay_claims"
+    __table_args__ = (
+        CheckConstraint("length(fingerprint) = 32", name="ck_approval_totp_fingerprint_length"),
+        Index("ix_approval_totp_replay_claims_expires_at", "expires_at"),
+    )
+
+    principal_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("auth_principals.id", ondelete="CASCADE"), primary_key=True
+    )
+    fingerprint: Mapped[bytes] = mapped_column(LargeBinary(32), primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

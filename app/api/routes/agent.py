@@ -17,7 +17,7 @@ from app.api.run_history import MAX_CURSOR_LENGTH, decode_history_cursor, list_r
 from app.core.config import get_settings
 from app.core.privacy import WORKFLOW_FAILURE, redact_text
 from app.db.session import get_db
-from app.models.principal import Principal
+from app.models.principal import Principal, PrincipalRole
 from app.schemas.agent_api import (
     AgentApprovalDecisionRequest,
     AgentInvestigationStartRequest,
@@ -26,13 +26,18 @@ from app.schemas.agent_api import (
     ApprovalReceipt,
     InvestigationRequest,
     RunHistoryPage,
+    UnavailableApproval,
 )
 from app.services.agent_workflows import (
     decide_agent_run_approval,
     get_agent_run,
     start_agent_investigation,
 )
-from app.services.durable_approvals import approval_receipt, queue_approval
+from app.services.durable_approvals import (
+    approval_receipt,
+    queue_approval,
+    read_approval_availability,
+)
 from app.services.exceptions import (
     AgentRunApprovalStateError,
     AgentRunNotFoundError,
@@ -184,15 +189,28 @@ def read_agent_run(
         receipt = approval_receipt(database_session, run_id) if durable else None
         if receipt is not None and receipt.approval_sync != "completed":
             return receipt
+        graph = get_agent_graph(http_request)
         result = get_agent_run(
             database_session,
-            get_agent_graph(http_request),
+            graph,
             run_id,
             checkpoint_backend="postgres" if durable else None,
         )
         if receipt is not None:
-            result = result.model_copy(update={"approval_sync": "completed"})
-        return _safe_response(result)
+            return _safe_response(
+                result.model_copy(
+                    update={
+                        "approval_sync": "completed",
+                        "approval_availability": UnavailableApproval(state="already_decided"),
+                    }
+                )
+            )
+        availability = (
+            read_approval_availability(database_session, graph, result)
+            if durable and principal.role == PrincipalRole.SUPERVISOR and principal.active
+            else UnavailableApproval(state="unavailable")
+        )
+        return _safe_response(result.model_copy(update={"approval_availability": availability}))
     except AgentWorkflowServiceError as error:
         _raise_http_error(error)
 

@@ -3,6 +3,7 @@ import type { HistoryPage } from "./workspace-contract";
 export const workspaceContextHeader = "X-Workspace-Context";
 export const workspaceChangedHeader = "X-Workspace-Context-Changed";
 export const workspaceRoleHeader = "X-Workspace-Expected-Role";
+export const workspaceApprovalMfaHeader = "X-Workspace-Approval-Mfa";
 const workspaceSessionChannel = "maintenance-workspace-session";
 
 export function openWorkspaceSessionChannel(): BroadcastChannel | null {

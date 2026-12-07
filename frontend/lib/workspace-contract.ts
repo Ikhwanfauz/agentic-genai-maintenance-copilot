@@ -10,9 +10,11 @@ type Diagnosis = { asset: string | null; outcome: "diagnosis" | "insufficient_ev
   evidence: Evidence[]; limits: string[]; abstention: string | null };
 type Proposal = { number: string; title: string; description: string; priority: string };
 type Decision = { number: string; outcome: "approved" | "rejected"; reason: string; at: string };
+export type ApprovalAvailability = { state: "available"; version: number; expiresAt: string | null }
+  | { state: "expired" | "already_decided" | "unavailable" };
 export type FullRun = Omit<HistoryRun, "status"> & { kind: "run"; status: RunStatus; diagnosis: Diagnosis | null;
-  proposal: Proposal | null; decision: Decision | null; sync: "completed" | null };
-export type Receipt = { kind: "receipt"; id: string; decision: Decision; sync: "pending" | "blocked" };
+  proposal: Proposal | null; decision: Decision | null; sync: "completed" | null; approvalAvailability: ApprovalAvailability | null };
+export type Receipt = { kind: "receipt"; id: string; decision: Decision; sync: "pending" | "completed" | "blocked" };
 export type RunDetail = FullRun | Receipt;
 
 export function validRunId(value: string): boolean {
@@ -103,18 +105,27 @@ function readDecision(value: unknown): Decision {
     reason: text(data.decision_reason, 2000), at: timestamp(data.decided_at) };
 }
 
+function readApprovalAvailability(value: unknown): ApprovalAvailability {
+  const data = record(value);
+  const state = choice(data.state, ["available", "expired", "already_decided", "unavailable"]);
+  if (state !== "available") return { state };
+  if (typeof data.request_version !== "number" || !Number.isSafeInteger(data.request_version) || data.request_version <= 0) return invalid();
+  return { state, version: data.request_version, expiresAt: data.expires_at === null ? null : timestamp(data.expires_at) };
+}
+
 export function readRun(value: unknown, expected?: string): RunDetail {
   const data = record(value);
   const id = identifier(data.run_id);
   if (expected !== undefined && id !== expected) return invalid();
   if (!Object.hasOwn(data, "status")) {
-    return { kind: "receipt", id, sync: choice(data.approval_sync, ["pending", "blocked"]),
+    return { kind: "receipt", id, sync: choice(data.approval_sync, ["pending", "completed", "blocked"]),
       decision: readDecision(data.approval_decision) };
   }
   return { kind: "run", id, status: choice(data.status, statuses), ...dates(data),
     diagnosis: optional(data.diagnosis, readDiagnosis), proposal: optional(data.work_order_proposal, readProposal),
     decision: optional(data.approval_decision, readDecision),
     sync: optional(data.approval_sync, raw => choice(raw, ["completed"])),
+    approvalAvailability: optional(data.approval_availability, readApprovalAvailability),
   };
 }
 

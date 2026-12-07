@@ -22,10 +22,17 @@ from app.schemas.actions import (
     WorkOrderApprovalDecisionOutput,
     WorkOrderProposalOutput,
 )
-from app.schemas.agent_api import AgentApprovalDecisionRequest, ApprovalReceipt
+from app.schemas.agent_api import (
+    AgentApprovalDecisionRequest,
+    AgentRunResponse,
+    ApprovalAvailability,
+    ApprovalReceipt,
+    AvailableApproval,
+    UnavailableApproval,
+)
 from app.schemas.diagnosis import MaintenanceDiagnosis
 from app.schemas.hitl import WorkOrderApprovalInterrupt, WorkOrderApprovalResume
-from app.services.agent_workflows import _duration_ms, _restore_utc_timestamp, utc_now
+from app.services.agent_workflows import AgentGraph, _duration_ms, _restore_utc_timestamp, utc_now
 from app.services.approvals import _build_decision_output, decide_work_order_approval
 from app.services.exceptions import (
     AgentWorkflowPersistenceError,
@@ -142,6 +149,74 @@ def _receipt(job: ApprovalResumeJob, decision: WorkOrderApprovalDecisionOutput) 
 def approval_receipt(database: Session, run_id: str) -> ApprovalReceipt | None:
     job = database.get(ApprovalResumeJob, run_id)
     return _receipt(job, _load_decision(database, job)[2]) if job else None
+
+
+def read_approval_availability(
+    database: Session,
+    graph: AgentGraph,
+    detail: AgentRunResponse,
+) -> ApprovalAvailability:
+    """Read an advisory eligibility snapshot for a scoped Supervisor run."""
+    unavailable = UnavailableApproval(state="unavailable")
+    if detail.status != AgentRunStatus.WAITING_FOR_APPROVAL or detail.approval_decision is not None:
+        return unavailable
+    run = database.get(AgentRun, detail.run_id, populate_existing=True)
+    if (
+        run is None
+        or run.owner_id is None
+        or run.checkpoint_backend != "postgres"
+        or run.thread_id != run.id
+        or detail.thread_id != run.id
+        or run.status not in (AgentRunStatus.RUNNING, AgentRunStatus.WAITING_FOR_APPROVAL)
+        or detail.approval_interrupt is None
+    ):
+        return unavailable
+
+    # Recheck the current interrupt before offering an action based on the detail snapshot.
+    try:
+        snapshot = graph.get_state(_config(run.id))
+    except Exception as error:
+        logger.warning("Approval checkpoint recheck unavailable (%s)", type(error).__name__)
+        return unavailable
+    if not isinstance(snapshot, StateSnapshot):
+        return unavailable
+    try:
+        proposal = _checkpoint_proposal(snapshot, run.id)
+        _pending_interrupt(snapshot, run.id, proposal)
+        if proposal != detail.work_order_proposal or proposal != detail.approval_interrupt.proposal:
+            return unavailable
+        bound = database.execute(
+            select(WorkOrder, Approval)
+            .join(Approval, Approval.work_order_id == WorkOrder.id)
+            .where(WorkOrder.id == proposal.work_order_id, Approval.id == proposal.approval_id)
+        ).one_or_none()
+        if bound is None:
+            return unavailable
+        work_order, approval = bound
+        _verify_binding(work_order, approval, run.id, proposal)
+    except (AgentWorkflowStateError, ValidationError):
+        return unavailable
+    except SQLAlchemyError as error:
+        raise AgentWorkflowPersistenceError("Approval availability could not be read.") from error
+
+    if work_order.revision != approval.request_version:
+        return unavailable
+    if approval.decision == ApprovalDecision.EXPIRED:
+        return UnavailableApproval(state="expired")
+    if (approval.decision, work_order.status) in (
+        (ApprovalDecision.APPROVED, WorkOrderStatus.APPROVED),
+        (ApprovalDecision.REJECTED, WorkOrderStatus.REJECTED),
+    ):
+        return UnavailableApproval(state="already_decided")
+    if (
+        approval.decision != ApprovalDecision.PENDING
+        or work_order.status != WorkOrderStatus.PENDING_APPROVAL
+    ):
+        return unavailable
+    expires_at = _restore_utc_timestamp(approval.expires_at) if approval.expires_at else None
+    if expires_at is not None and expires_at <= utc_now():
+        return UnavailableApproval(state="expired")
+    return AvailableApproval(request_version=approval.request_version, expires_at=expires_at)
 
 
 def queue_approval(

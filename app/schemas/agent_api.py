@@ -112,6 +112,19 @@ class ApprovalReceipt(AgentApiModel):
     approval_decision: WorkOrderApprovalDecisionOutput
 
 
+class AvailableApproval(AgentApiModel):
+    state: Literal["available"] = "available"
+    request_version: int = Field(gt=0)
+    expires_at: AwareDatetime | None
+
+
+class UnavailableApproval(AgentApiModel):
+    state: Literal["expired", "already_decided", "unavailable"]
+
+
+ApprovalAvailability = AvailableApproval | UnavailableApproval
+
+
 class RunHistoryItem(AgentApiModel):
     run_id: str
     status: AgentRunStatus | Literal["unknown"]
@@ -141,6 +154,9 @@ class AgentRunResponse(AgentApiModel):
     approval_interrupt: WorkOrderApprovalInterrupt | None = None
     approval_decision: WorkOrderApprovalDecisionOutput | None = None
     approval_sync: Literal["completed"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    approval_availability: ApprovalAvailability | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
     final_response: str | None = Field(

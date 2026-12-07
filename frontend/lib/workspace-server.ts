@@ -8,7 +8,8 @@ import { workspaceChangedHeader, workspaceRoleHeader } from "./workspace-scope";
 
 type Result<T> = { status: number; value: T | null; scopeChanged?: boolean };
 type ReadPath = "/agent/runs" | `/agent/runs/${string}`;
-type WorkspaceAccess = { identity: Identity; context: string; read: <T>(path: ReadPath, decode: (raw: unknown) => T) => Promise<Result<T>> };
+type WorkspaceAccess = { identity: Identity; context: string; approvalMfaReady: boolean;
+  read: <T>(path: ReadPath, decode: (raw: unknown) => T) => Promise<Result<T>> };
 
 export async function workspaceAccess(): Promise<WorkspaceAccess | { status: number }> {
   const cookie = (await headers()).get("cookie");
@@ -39,7 +40,7 @@ export async function workspaceAccess(): Promise<WorkspaceAccess | { status: num
       }
     }
 
-    return { identity, context, read };
+    return { identity, context, approvalMfaReady: session.user.twoFactorEnabled === true, read };
   } catch {
     return { status: 503 };
   }

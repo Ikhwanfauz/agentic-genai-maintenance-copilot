@@ -1,9 +1,18 @@
 import { getAuth } from "../../../../lib/auth";
+import { beginApprovalTotpVerification, claimApprovalTotp, readApprovalReplayKey } from "../../../../lib/approval-totp-replay";
 import { apiTarget, historyQuery, reply, reserveTotpAttempt, sameOriginWrite, sessionHeaders } from "../../../../lib/auth-boundary";
 import { verifiedWorkspaceIdentity, workspaceContext } from "../../../../lib/workspace-identity";
-import { validWorkspaceContext, workspaceChangedHeader, workspaceContextHeader, workspaceRoleHeader } from "../../../../lib/workspace-scope";
+import { validWorkspaceContext, workspaceApprovalMfaHeader, workspaceChangedHeader, workspaceContextHeader, workspaceRoleHeader } from "../../../../lib/workspace-scope";
 
 type Context = { params: Promise<{ path: string[] }> };
+
+function workspaceChanged() {
+  return reply({ detail: "Workspace access changed." }, 409, new Headers({ [workspaceChangedHeader]: "1" }));
+}
+
+function approvalMfaDenied() {
+  return reply({ detail: "Approval verification denied." }, 403, new Headers({ [workspaceApprovalMfaHeader]: "1" }));
+}
 
 async function forward(request: Request, context: Context): Promise<Response> {
   const target = apiTarget((await context.params).path, request.method);
@@ -16,6 +25,33 @@ async function forward(request: Request, context: Context): Promise<Response> {
     }
     const session = await auth.api.getSession({ headers });
     if (!session || session.user.banned) return reply({ detail: "Authentication required." }, 401);
+    const subject = session.user.id;
+    const expectedContext = request.headers.get(workspaceContextHeader);
+    if (target.approval && !validWorkspaceContext(expectedContext)) return workspaceChanged();
+
+    async function sign(runId?: string) {
+      const issued = Math.floor(Date.now() / 1000);
+      const { token } = await auth.api.signJWT({ body: { payload: {
+        sub: subject, iat: issued, purpose: runId ? "approval" : "api",
+        exp: issued + (runId ? Math.min(120, tokenSeconds) : tokenSeconds),
+        ...(runId ? { run_id: runId } : {}),
+      } } });
+      return token;
+    }
+
+    const upstreamHeaders = new Headers({ "Content-Type": "application/json" });
+    let apiToken: string | undefined;
+    if (expectedContext !== null && target.path.startsWith("/agent/")) {
+      apiToken = await sign();
+      const identity = await verifiedWorkspaceIdentity(apiOrigin, apiToken);
+      if ("status" in identity) return reply({ detail: "Workspace access could not be verified." }, identity.status);
+      if (!validWorkspaceContext(expectedContext) || expectedContext !== workspaceContext(session.session.id, session.user.id, identity)) {
+        return workspaceChanged();
+      }
+      if (target.approval && identity.role !== "supervisor") return reply({ detail: "Supervisor access required." }, 403);
+      upstreamHeaders.set(workspaceRoleHeader, identity.role);
+    }
+
     const upstreamUrl = new URL(target.path, apiOrigin);
     if (target.path === "/agent/runs") {
       const query = historyQuery(new URL(request.url).searchParams);
@@ -34,37 +70,28 @@ async function forward(request: Request, context: Context): Promise<Response> {
     if (target.approval) {
       const code = body?.totp;
       if (!session.user.twoFactorEnabled || typeof code !== "string" || !/^\d{6}$/.test(code)) {
-        return reply({ detail: "A valid TOTP code is required." }, 403);
+        return approvalMfaDenied();
       }
+      const replayKey = readApprovalReplayKey();
       if (!await reserveTotpAttempt(database, webOrigin, session.user.id, true)) {
-        return reply({ detail: "Approval verification denied." }, 403);
+        return approvalMfaDenied();
       }
+      const replayClock = await beginApprovalTotpVerification(database);
       try {
         const verified = await auth.api.verifyTOTP({ headers, body: { code, trustDevice: false } });
-        if (verified.user.id !== session.user.id) return reply({ detail: "Verification denied." }, 403);
+        if (verified.user.id !== session.user.id) return workspaceChanged();
       } catch {
-        return reply({ detail: "Verification denied." }, 403);
+        return approvalMfaDenied();
       }
+      const current = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
+      if (!current || current.user.banned) return reply({ detail: "Authentication required." }, 401);
+      if (current.session.id !== session.session.id || current.user.id !== session.user.id) return workspaceChanged();
+      if (!current.user.twoFactorEnabled) return approvalMfaDenied();
+      if (!await claimApprovalTotp(database, webOrigin, subject, code, replayKey, replayClock)) return approvalMfaDenied();
       delete body?.totp;
     }
-    const issued = Math.floor(Date.now() / 1000);
-    const { token } = await auth.api.signJWT({
-      body: { payload: {
-        sub: session.user.id, iat: issued, purpose: target.approval ? "approval" : "api",
-        exp: issued + (target.approval ? Math.min(120, tokenSeconds) : tokenSeconds),
-        ...(target.approval ? { run_id: target.approval } : {}),
-      } },
-    });
-    const upstreamHeaders = new Headers({ Authorization: `Bearer ${token}`, "Content-Type": "application/json" });
-    const expectedContext = request.headers.get(workspaceContextHeader);
-    if (expectedContext !== null && !target.approval && target.path.startsWith("/agent/")) {
-      const identity = await verifiedWorkspaceIdentity(apiOrigin, token);
-      if ("status" in identity) return reply({ detail: "Workspace access could not be verified." }, identity.status);
-      if (!validWorkspaceContext(expectedContext) || expectedContext !== workspaceContext(session.session.id, session.user.id, identity)) {
-        return reply({ detail: "Workspace access changed." }, 409, new Headers({ [workspaceChangedHeader]: "1" }));
-      }
-      upstreamHeaders.set(workspaceRoleHeader, identity.role);
-    }
+    const token = target.approval ? await sign(target.approval) : apiToken ?? await sign();
+    upstreamHeaders.set("Authorization", `Bearer ${token}`);
     const response = await fetch(upstreamUrl, {
       method: request.method,
       headers: upstreamHeaders,

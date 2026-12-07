@@ -2,7 +2,7 @@
 
 **Last handover update:** 2026-12-07 (Asia/Kuala_Lumpur)
 
-**Phase:** M1–M4B complete, including M4B.1 and the login form hotfix. The owner accepted M4C.3B live integration. The final-audit workspace isolation fix awaits owner review. Manual screen-reader verification remains pending. M4D remains gated.
+**Phase:** M1–M4C complete. The owner accepted M4D.1, M4D.2A and M4D.2B. M4D.3 guarded live verification passed and awaits final owner review. Manual Windows Narrator and hosted replay-key operations remain pending.
 
 ## 1. Fast orientation
 
@@ -1961,3 +1961,239 @@ Use no provider credentials, tools, embeddings or external network access.
   M4C.3B live run. This fix used offline and synthetic verification only.
   No database, live identity or provider was used. **Manual Windows Narrator
   verification is PENDING.** Final owner review is required before commit.
+
+### M4D Supervisor approval UI planning
+
+- Local `upgrade/v2` was clean at `c735f6f` before planning. The owner
+  confirmed M4C commit, push and passing GitHub CI. The M4C Narrator
+  follow-up remains pending.
+- The [M4D proposal](docs/m4-frontend-plan.md#m4d-supervisor-approval-ui-proposal)
+  reuses the case file and durable approval route. It identifies the SQL
+  eligibility/expiry projection needed for strict control visibility and
+  the scope, MFA and receipt handling required in Next.js. No endpoint,
+  application code, database data or Git index was changed. Owner design
+  review is required before implementation.
+
+### M4D.1 approval eligibility and authenticated context
+
+- Existing run GET now projects `available`, `expired`, `already_decided`
+  or `unavailable` on a full run. Only `available` includes the current
+  request version and nullable expiry. The server checks the scoped active
+  Supervisor, current durable run and actual pending checkpoint interrupt,
+  consistent SQL approval and work-order binding, version, status and
+  expiry. A SQL expiry is honored even when the checkpoint still says
+  waiting. Recorded receipts and M3 approval POST semantics are preserved.
+- The approval proxy requires the M4C context marker and obtains the
+  current FastAPI Supervisor role before charging an MFA attempt. It
+  rechecks the same Better Auth session after TOTP and before issuing the
+  existing run-bound JWT. FastAPI still enforces current role, run access
+  and transactional approval authority. The scoped client verifies context
+  before accepting recoverable MFA errors or blocked receipts.
+- Ambiguous approval attempts require a later authorized GET proving the
+  same available version and absence of a recorded decision before an
+  explicit identical retry can proceed. The scoped guard stores no TOTP
+  and performs no automatic POST. The approval form remains out of scope.
+- The [single-use TOTP proposal](docs/m4-frontend-plan.md#proposed-single-use-approval-totp-design)
+  uses a shared PostgreSQL uniqueness claim on a per-principal keyed
+  fingerprint. It specifies clock bounds, token-mint ordering, failure and
+  cleanup behavior. Owner review of the persistence design, migration and
+  isolated PostgreSQL test authorization are pending. No replay persistence
+  or migration was added. Manual Windows Narrator remains pending.
+- Verification on `upgrade/v2` at `c735f6f`: frontend `npm test` **33
+  passed, 0 failed, 0 skipped**. TypeScript and the isolated production
+  Webpack build passed. Targeted offline Python tests **63 passed, 0 failed,
+  12 PostgreSQL-only skipped**. Ruff lint and format checks and `git diff
+  --check` passed. Tests used mocked approval data and in-memory SQLite
+  fixtures. No PostgreSQL service, production data, live model, migration,
+  dependency installation or Git staging was used. M4D.2 awaits approval.
+
+### M4D.2A inline Supervisor approval form
+
+- The form is beneath the existing proposal and is shown only for the
+  backend-verified Supervisor with an enrolled authenticator and an
+  available, unexpired approval on the current authorized run. Operators,
+  unenrolled Supervisors and ineligible or stale snapshots stay read-only.
+  The form shows version and expiry, requires an explicit approve/reject
+  choice and a normalized 5–2,000 character reason, then requests a fresh
+  six-digit TOTP in a separate confirmation step. The code is cleared
+  locally before dispatch. Approval records an application work-order
+  decision and does not operate equipment.
+- Scoped submission reuses the M4D.1 guard and existing proxy. A recorded
+  receipt replaces the form. HTTP 202 pending, 200 completed and a blocked
+  HTTP 409 show reconciliation separately from the decision. Generic 409
+  and ambiguous outcomes fetch current detail before any further action.
+  A retry needs the same still-eligible version, immutable intent and a
+  freshly entered code. A changed version requires a reload and review.
+  The UI never automatically resubmits. Duplicate clicks are guarded.
+  Old-context results are discarded by the existing workspace boundary.
+- Frontend `npm test` **38 passed, 0 failed, 0 skipped**. TypeScript,
+  production `npm run build -- --webpack`, and `git diff --check` passed.
+  Loopback Edge used synthetic sessions and mocked API responses only.
+  It covered eligibility, all receipt statuses, stale-version conflict,
+  unknown response and explicit retry, TOTP clearing, duplicate clicks,
+  account switch and downgrade, the anonymous guard and public replay.
+  Verified accessible radio names, validation and confirmation focus,
+  and no horizontal overflow at 320, 390, 768 and 1440 px. No manual
+  screen-reader testing was performed.
+- M4D.2A changed ten files including this handover. No backend semantics,
+  migrations, dependencies, live approval records or provider resources
+  were changed. M4D.2B needs separate approval for the server-side TOTP
+  replay claim design and migration. M4D.3 needs authorized live approval
+  acceptance on a disposable isolated target and manual Narrator testing.
+  M4D is not release-ready. Nothing was staged.
+
+### M4D.2B single-use approval TOTP design review
+
+- Inspected the installed Better Auth signed-in TOTP path, the current
+  five-attempt budget, same-session recheck and run-bound JWT issuance.
+  A no-database utility probe verified repeated acceptance inside the
+  same window and current/adjacent-step tolerance. No passwords, keys,
+  or OTP values were displayed.
+- The [design contract](docs/m4-frontend-plan.md#single-use-approval-totp-design)
+  specifies the additive schema, shared keyed claim, exact failure order,
+  proposed 99-second retention and clock bounds, bounded cleanup, rotation,
+  rollback limits and isolated PostgreSQL test matrix. The current UI
+  clears the code and rechecks authoritative state before an eligible retry.
+- Owner approval is required before the claim migration, proxy integration,
+  cleanup mechanism or isolated write tests. Planning documents only
+  changed. No schema, database, source, Docker or Git index changes were made.
+
+### M4D.2B single-use approval TOTP implementation
+
+- The approval proxy keeps the existing context, Supervisor and five-attempt
+  checks. It runs Better Auth TOTP verification, checks the fresh session,
+  then atomically claims an HMAC-SHA-256 fingerprint for the current active
+  SQL principal. It requires acknowledged PostgreSQL commit before signing
+  the run-bound JWT. Claims span runs, sessions and replicas and remain
+  spent after signing failure, a lost response or a process restart. A
+  replay returns the existing scoped MFA denial. The form and M3 approval
+  receipt and decision transaction are unchanged.
+- Additive revision `8f40bd68f3e2` follows `3ef9a24c861b`. It adds only the
+  replay table, composite key, 32-byte length constraint and expiry index.
+  There is no backfill. Downgrade refuses to remove a non-empty table. The
+  120-second hold covers the installed verifier's 90-second maximum plus
+  4 seconds of replica skew and 5 seconds for processing, with 21 seconds of
+  margin. An explicit clock-checked maintenance helper removes at most
+  500 expired rows per call. There is no automatic cleanup schedule.
+- The [operational contract](docs/m4-frontend-plan.md#single-use-approval-totp-design)
+  covers the independent `APPROVAL_TOTP_REPLAY_KEY` and trusted
+  `APPROVAL_TOTP_REPLAY_KEY_ID` pin, 120-second fleet drain before rotation,
+  synchronized clocks, fail-closed rollback and expiry cleanup. Never
+  open approval ingress with mixed versions, missing pins, or unhealthy
+  clock or commit history. Equal six-digit values during the hold can
+  be denied until a new code is displayed.
+- Verification on `upgrade/v2` at `c735f6f`. `npm test` passed **44**, with
+  zero failures and skips. `npm run typecheck -- --incremental false`
+  passed. Offline `pytest -q -p no:cacheprovider` against `test_m2_access`,
+  `test_m3_postgres`, `test_m4c_history`, `test_m4d_approval_availability`,
+  `test_agent_approval_graph` and `test_approval_service` passed **54**,
+  failed **0** and skipped **12** PostgreSQL-only cases. Those cases use
+  the shared V2-test target and were outside this batch. Ruff lint and
+  format passed across 202 Python files. The isolated production
+  `npm run build -- --webpack --debug` passed with exit 0 after the
+  sandbox compile failed. Next.js reported dynamic `headers()` use when
+  trying to prerender `/login` and correctly emitted it as a dynamic route.
+- The opt-in `frontend/tests/approval-totp-replay.postgres.mjs` exercises
+  the production claim and cleanup SQL. Read-only Docker inspection
+  verified the V2-test project, network and volume before the guarded
+  harness ran from Git-ignored `.next/m4d2b-scratch`. The harness verified
+  host `127.0.0.1:15432`, role `maintenance_v2_test`, cluster identity,
+  scratch marker and OID before writes and disposal. Isolated
+  checks covered M3-to-replay migration, exactly one claim from two Node
+  processes, restart replay, per-principal isolation, overlapping codes,
+  expired code and deadline rejection, the original SQL attempt limit,
+  bounded expiry cleanup, account deactivation, persistence outage and
+  refusal to downgrade with claims. Failure ordering after signing error
+  and simulated network loss was checked at the route boundary without
+  issuing a real approval or writing a work order.
+- The final PostgreSQL run passed eight verification groups plus cleanup
+  for `maintenance_copilot_v2_m4d2b_5c80e9a2` (OID `36691`). Earlier runs
+  used `maintenance_copilot_v2_m4d2b_b17ad39e` (OID `35520`) and
+  `maintenance_copilot_v2_m4d2b_6ed09350` (OID `36104`). All three were
+  verified absent after disposal. The base database remained at
+  `3ef9a24c861b` throughout. No test containers were created or restarted.
+- This batch changed ten source, test and documentation files on top of
+  the owner-reviewed M4D work:
+  - `app/models/__init__.py`, `app/models/principal.py`
+  - `migrations/versions/8f40bd68f3e2_approval_totp_replay_claims.py`
+  - `frontend/app/api/backend/[...path]/route.ts`,
+    `frontend/lib/approval-totp-replay.ts`
+  - `frontend/tests/approval-proxy.test.ts`,
+    `frontend/tests/approval-totp-replay.test.ts`,
+    `frontend/tests/approval-totp-replay.postgres.mjs`
+  - `docs/m4-frontend-plan.md`, `HANDOVER.md`
+
+  `git diff --check` passed. No files were staged. Generated review
+  evidence and build files are ignored.
+- Remaining gates are owner review, separately authorized M4D.3 live
+  approval and receipt verification, manual Windows Narrator, and hosted
+  rollout and cleanup verification. No deployment, provider calls or
+  changes to V2-dev, original databases or existing V2-test records.
+
+### M4D.3 guarded live approval integration
+
+- On `upgrade/v2` at `c735f6f`, **13 verification groups passed, 0 failed,
+  0 skipped** in the final run. Twelve used a real Edge browser with
+  Better Auth, the production Next.js proxy, FastAPI and disposable
+  PostgreSQL. One checked final SQL and checkpoint inventory. The graph
+  used the real approval interrupt with deterministic synthetic diagnosis
+  and proposals. The second FastAPI process ran the existing M3 worker.
+  Process egress and credentials were restricted to the isolated loopback
+  runtime. SQL recorded zero model calls. No action operated equipment.
+- Genuine sign-in, verified Supervisor role and fresh TOTP recorded a
+  decision and rendered HTTP 202 pending. Explicit rejection rendered its
+  recorded reason. Anonymous, Operator and inactive or revoked Supervisor
+  access failed closed. Account switches and verified role downgrade
+  cleared the form. Missing, wrong and reused codes, expired approvals
+  and stale versions were denied. The same code was verified to still be
+  in its validity window when reuse was attempted across runs and a
+  second MFA-authenticated session. Double-click sent one approval POST.
+  Concurrent same-code POSTs returned one 202 and one 403. A fresh-code
+  conflicting decision returned 409 without changing the recorded decision.
+- The pre-commit transport fault intercepted the browser POST before it
+  reached the proxy. The UI performed GET, kept the same eligible version
+  and intent, and waited for an explicit retry with a different code.
+  The post-commit fault suppressed a real 202 at the browser boundary.
+  GET recovered the recorded receipt and the form did not reopen. Neither
+  fault triggered an automatic resubmission. Before restart the worker
+  was intentionally paused to observe the pending receipts. After restart
+  it completed five jobs and blocked one deliberately mismatched synthetic
+  checkpoint binding. GET showed the blocked recorded decision, and a
+  fresh-code identical request returned the authoritative blocked 409.
+  SQL confirmed six decisions with expected verified principals, eight
+  work orders and eight checkpoint threads. The expired and untouched
+  eligible approvals stayed pending, with no duplicate work orders.
+- Browser verification covered keyboard input, validation focus, fresh
+  code focus and clearing, focus on the recorded decision, and distinct
+  recorded, pending, completed and blocked states. The form and receipt
+  views had no horizontal overflow at the tested desktop and mobile
+  widths (1440 px, 390 px and 320 px). Manual Windows Narrator is **PENDING**.
+- Docker identified the healthy `maintenance-copilot-v2-test` PostgreSQL
+  service, `maintenance-copilot-v2-test_default` network and
+  `maintenance-copilot-v2-test_pgdata` volume. The final scratch database
+  `maintenance_copilot_v2_m4d3_38e12b9a` (OID `39386`) used
+  `maintenance_v2_test` at `127.0.0.1:15432`. Existing Alembic migrations
+  reached `8f40bd68f3e2` in scratch, then Better Auth and LangGraph schemas
+  were bootstrapped there. The original V2-test database stayed at
+  `3ef9a24c861b`. Cleanup rechecked project, cluster, owner, marker, OID and
+  active connections before dropping scratch. Both loopback application
+  processes stopped. The three earlier harness attempts used
+  `maintenance_copilot_v2_m4d3_c90ef312` (OID `37275`),
+  `maintenance_copilot_v2_m4d3_1ab27d54` (OID `37979`) and
+  `maintenance_copilot_v2_m4d3_45af12e0` (OID `38680`). All four scratch
+  databases were verified absent. Earlier runs stopped on harness issues
+  involving explanatory copy matching, synthetic keyboard dispatch and
+  rapid fixture sign-ins. The final harness used the real Better Auth
+  rate-limit window and changed no product code.
+- `npm test` passed **44**, `npm run typecheck -- --incremental false`
+  passed, and `npm run build -- --webpack` passed. Offline Python regression
+  passed **54**, failed **0**, and skipped **12** shared-PostgreSQL cases
+  outside this scratch-only batch. Ruff lint and format passed across 202
+  Python files, and `git diff --check` passed. Evidence and the isolated
+  harness are Git-ignored under `.next/m4d3d-live`. Only `HANDOVER.md`
+  changed in the source worktree during this batch. No application, schema,
+  migration, dependency, V2-dev, deployment or staged changes were made.
+- No application defects or security blockers were found in the final
+  matrix. Ready for final owner review. Manual Narrator and hosted
+  replay-key rotation and bounded-cleanup checks remain separate release
+  gates. M5 was not started.

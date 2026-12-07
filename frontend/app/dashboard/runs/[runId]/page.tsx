@@ -11,7 +11,8 @@ export default async function WorkspaceRunPage({ params }: { params: Promise<{ r
   const result = await access.read(`/agent/runs/${runId}`, value => readRun(value, runId));
   if (result.scopeChanged) return <WorkspaceNotice status={503} />;
   if (result.status === 401 || result.status === 403) return <WorkspaceNotice status={result.status} />;
-  return <WorkspaceBoundary key={access.context} context={access.context}>
-    <WorkspaceRun id={runId} initial={result.value} initialError={result.value ? null : result.status} />
+  return <WorkspaceBoundary key={`${access.context}:${runId}`} context={access.context}>
+    <WorkspaceRun id={runId} initial={result.value} initialError={result.value ? null : result.status}
+      supervisor={access.identity.role === "supervisor"} approvalMfaReady={access.approvalMfaReady} />
   </WorkspaceBoundary>;
 }

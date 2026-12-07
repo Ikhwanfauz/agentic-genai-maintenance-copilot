@@ -54,7 +54,7 @@ test("run decoding separates the full case file from pending and blocked receipt
     assert.ok(!("diagnosis" in receipt));
   }
   assert.throws(() => readRun(full, peer));
-  assert.throws(() => readRun({ run_id: id, approval_sync: "completed", approval_decision: decision }));
+  assert.equal(readRun({ run_id: id, approval_sync: "completed", approval_decision: decision }).sync, "completed");
   assert.throws(() => readRun({ run_id: id, approval_sync: "pending" }));
 });
 

@@ -290,3 +290,267 @@ including genuine Better Auth/JWKS, cross-owner denial, pagination, a
 recorded-but-pending receipt, and no repeat POST after a lost response.
 The scratch database was disposed of after identity checks. Manual Windows
 Narrator verification remains **PENDING**.
+
+## M4D Supervisor approval UI proposal
+
+### A. Verified contracts and gaps
+
+- M4C already displays diagnosis, evidence, uncertainty, the original
+  proposal and recorded decisions. The detail page verifies workspace
+  identity on the server, but currently does not pass the role or
+  authenticator readiness to its run view. The frontend projects away
+  the approval interrupt and proposal request version. The existing wire
+  schema already supplies the interrupt and its bound proposal version.
+  Reuse the verified backend role and expose only a scoped Better Auth
+  `twoFactorEnabled` boolean to the detail view.
+- An eligible-looking checkpoint is insufficient to show a decision
+  control. The current run GET reads checkpoint state and any recorded
+  receipt. It does not expose SQL expiry or confirm the pending SQL
+  version and binding. A checkpoint can still show `waiting_for_approval`
+  after its SQL deadline. The approval transaction would reject submission.
+  To meet the strict visibility requirement, approve a minimal, additive
+  `approval_availability` projection on the existing authorized run GET.
+  An available Supervisor view carries the verified version and nullable
+  expiry. Missing or unavailable means read-only. Use current SQL state
+  and the existing checkpoint binding checks without locks, mutations or
+  new migrations. The approval transaction remains authoritative if the
+  state changes after the read. No new route is needed.
+- The existing Next.js approval route already enforces same-origin POST,
+  enrolment, TOTP verification, and the attempt budget, then strips the
+  code and signs a short-lived run-bound approval JWT. Its approval branch
+  currently skips M4C's workspace context comparison. Bind the M4D form
+  to the verified session and Supervisor role before consuming a TOTP
+  attempt. Resolve role using an ordinary API-purpose proof from the same
+  session. Keep the separate run-bound token and all FastAPI object checks.
+  Missing or mismatched workspace context fails closed for this UI.
+- The M4C client treats all 403 responses as access loss and reads bodies
+  only on success. The approval UI needs a narrow Next.js indication for
+  a recoverable MFA denial and an approval-specific decoder for a typed
+  blocked 409 receipt. Keep a real authorization denial fail-closed.
+  Distinguish limited or invalid proof only after rechecking context.
+  Leave the existing FastAPI approval response shapes in place.
+
+### B. Supervisor journey and response states
+
+Keep the M4C case file and place the decision form below the proposal.
+Display it only for the current verified Supervisor with enrolled TOTP
+and a fresh, available matching proposal and interrupt. A stale snapshot,
+expired window, missing or mismatched version, receipt or access change
+removes the actions. Supervisors without MFA may use existing account
+enrolment. Operators and other viewers stay read-only.
+
+Require an explicit, initially unselected approve or reject choice, a
+whitespace-normalized 5–2,000 character reason, and the current six-digit
+TOTP. Show the work-order reference and explicit confirmation. Send only
+`request_version`, `decision`, `decision_reason`, and `totp` to the existing
+Next.js route. The proxy removes the code. FastAPI derives the actor and
+applies existing defaults. Use a hydration-safe POST form, one in-flight
+submit, and a clearly labeled read-only result. Keep the draft only in
+memory for the same session, role, run and version. Clear TOTP on every
+attempt and clear all draft state on context change. Every explicit retry
+requires a newly displayed code. Existing TOTP verification checks code
+validity and attempts but does not consume a verified TOTP time step for
+the signed-in path. System-wide single-use enforcement would be a separate
+security change if the owner requires it.
+
+| Result | Interaction |
+| --- | --- |
+| `202` pending receipt | Show **Decision recorded** and **Reconciliation pending** independently. Remove decision actions. Poll the existing run GET with M4C's bounded foreground policy, then offer manual refresh. |
+| `200` completed receipt or authorized completed detail | Show the recorded decision and completed reconciliation. An identical retry displays the same record. Stop polling. |
+| `409` with valid blocked receipt | Show the recorded decision and blocked reconciliation. Offer read-only refresh or maintainer review. Stop polling and keep actions unavailable. |
+| `409` with generic error | Clear the TOTP and fetch current detail. Report a stale or conflicting state without guessing which occurred. A new version requires fresh review and explicit confirmation. |
+| Lost response or transient error | Treat the outcome as unknown and perform an authorized GET. A receipt takes precedence. Permit an explicit retry only after fresh detail confirms the same actionable version and no recorded decision. Use the same normalized decision and reason with a newly displayed TOTP. If refresh cannot resolve eligibility, keep the form locked. |
+| Unauthorized, revoked or MFA rejected | Clear the workspace on access denial. A recoverable MFA denial keeps the draft only after the same context is reverified and requires a new code. Never retry automatically. |
+
+Completed reconciliation describes workflow state. Every decision remains
+an application-level work-order disposition. A pending receipt does not
+expose whether the worker requires inference, so the UI must keep generic
+pending copy after the bounded wait. Use the existing layout, visible
+keyboard focus, labeled inputs, a fieldset and legend for decision choice,
+inline errors and state announcements. Keep evidence and form reachable at
+320 and 390 px. Avoid repeating an announcement on every poll.
+
+### C. Minimal implementation batches
+
+1. **Eligibility and boundary.** Add the approved read-only eligibility
+   projection and typed draft/receipt decoders. Pass only verified context
+   and MFA readiness to the detail view. Add the approval-specific proxy
+   context check and response handling while preserving current MFA and
+   FastAPI authorization.
+2. **Case-file interaction.** Add the inline Supervisor form, explicit
+   confirmation and read-only receipt states. Reuse M4C context invalidation,
+   evidence sections and bounded GET polling. Keep Operators read-only.
+3. **Verification.** Run offline frontend, authorization and M3 regression
+   tests first. After separate approval, verify real Better Auth, TOTP and
+   durable decisions on a fresh isolated synthetic PostgreSQL target with
+   deterministic graph fixtures. Keep the M4C Narrator follow-up pending
+   until an actual assistive-technology walkthrough is documented.
+
+### D. Security, MFA and recovery test matrix
+
+| Area | Required checks |
+| --- | --- |
+| Eligibility and authorization | Operator, anonymous, inactive, downgraded, revoked and out-of-scope callers. Expired SQL approval with apparently pending checkpoint, missing/mismatched approval, valid Supervisor, same-role account switch, and late response after scope change. No token, actor or TOTP in browser-visible responses or logs. |
+| TOTP and input | No selection, short or oversized normalized reason, malformed/missing/wrong code, expired code and attempt budget. Correct proof from the same enrolled Supervisor. No attempt consumed on mismatched context. No default selection, reused client code, stale draft or duplicate click request. |
+| Durable decision and uncertainty | Synthetic approve and reject; `202` to GET completion; identical authorized retry `200`; stale version and competing decision `409`; blocked receipt kept distinct from generic `409`; drop response before and after commit, use GET before any explicit retry, assert one recorded decision and audit actor. |
+| Accessibility and boundaries | Keyboard and actual Narrator checks for order, labels, errors and status announcements. Narrow viewports, public replay independence and existing M4C state-isolation regressions. No live model calls or original/V2-dev data. |
+
+### E. Owner decisions before coding
+
+1. Approve the minimal existing-GET eligibility projection and the Next.js
+   approval-specific context/MFA handling to meet strict action visibility.
+2. Confirm the retry policy: identical explicit retry only after fresh GET
+   proves the same version is available, with the next authenticator code.
+   Decide whether server-enforced single-use across devices or requests is
+   required. The existing verifier does not provide that guarantee.
+3. Authorize M4D implementation separately. When ready for live acceptance,
+   authorize synthetic receipt and MFA tests on a fresh isolated database,
+   with identity-checked disposal and no provider calls.
+
+### M4D.1 implemented contract and scope
+
+- Authorized full-run reads now include `approval_availability.state` as
+  `available`, `expired`, `already_decided` or `unavailable`. Only
+  `available` includes `request_version` and nullable `expires_at`.
+  The projection requires a scoped active Supervisor, a current durable
+  run and matching checkpoint interrupt, the bound SQL work order and
+  approval, the current version, and an unexpired pending SQL approval.
+  A recorded SQL result takes precedence. The separate receipt payload
+  and approval POST response contract are unchanged.
+- Approval POSTs require the M4C workspace context marker. Next.js checks
+  the Better Auth session and FastAPI role before spending an MFA attempt.
+  It rechecks the session without its cookie cache before issuing the
+  existing run-bound approval proof, and never forwards TOTP to FastAPI.
+  The approval transaction still checks current role and run access. A
+  context change discards the workspace. A scoped MFA failure is distinct
+  from access denial, and the existing blocked receipt remains available
+  to the scoped frontend transport even when returned with HTTP 409.
+- The scoped request guard retains only the normalized decision intent in
+  memory. After an ambiguous POST, a later authorized GET must confirm the
+  same available version and no recorded decision. A receipt locks out
+  further attempts for that view. A retry requires that same intent and a
+  newly supplied proof. The guard never issues a POST by itself. The form
+  and visible decision interaction remain for M4D.2.
+
+### Single-use approval TOTP design
+
+**Verified gap.** The installed Better Auth signed-in TOTP path reads the
+enrolled factor, checks validity and returns a result without a matched
+counter or durable consumption marker. Its sign-in challenge handling is
+a different path. The underlying verifier accepts the current and adjacent
+30-second steps and returns a boolean. An offline probe using only its
+utility verified the same synthetic code twice and checked all five offsets
+from −2 through +2. The existing SQL budget allows five attempts in five
+minutes for the verified principal. It stores no code identity. Reusing a
+single last-code field would miss A/B/A replay when two codes overlap.
+
+**Schema and key.** Revision `8f40bd68f3e2` adds only
+`public.approval_totp_replay_claims` after `3ef9a24c861b`. Columns are `principal_id`
+(`varchar(36)`, FK to `public.auth_principals.id`, `ON DELETE CASCADE`),
+`fingerprint` (32-byte `bytea`, with a length check), and `expires_at`
+(`timestamptz`). All are non-null. Use primary key `(principal_id,
+fingerprint)` and an index on `expires_at` for bounded cleanup. No backfill
+or alteration to M2/M3, Better Auth, or checkpoint tables. Keep matching
+ORM metadata and a schema declaration compatible with existing offline
+SQLite migration checks. Only PostgreSQL serves approval claims.
+
+Use Node's HMAC-SHA-256 over an unambiguously encoded tuple of an approval
+protocol label, immutable principal ID, and the six digits. Use a dedicated,
+environment-specific 32-byte random key generated by a cryptographic RNG.
+Store its canonical unpadded base64url encoding as `APPROVAL_TOTP_REPLAY_KEY`
+in a protected server secret store separate from Better Auth and JWT keys.
+Pin `APPROVAL_TOTP_REPLAY_KEY_ID` in trusted deployment configuration to the
+first 32 lowercase hex characters of SHA-256 over the raw key bytes. Supply
+the same pin and key version to every approval replica. The proxy refuses
+approval processing if either value is missing or the key does not match
+the pin. Keep key material out of Git, logs, command arguments and browser
+configuration. Compare only the approved pin in deployment checks.
+The claim spans sessions and run IDs. It omits the time bucket because the
+same code crosses verifier buckets. Store no raw code, seed, run ID, session
+ID, or key in the table. Never log the code, seed, key or fingerprint.
+
+**Failure ordering.** Keep same-origin, current workspace context,
+enrolment, verified Supervisor, and attempt checks before Better Auth
+verification. A well-formed invalid code spends its existing attempt and
+creates no claim. After successful verification and the fresh-session
+recheck, re-resolve the active Supervisor by issuer and subject within
+the claim transaction and hold a shared row lock briefly. Conditionally
+insert or replace the *expired* matching claim with `INSERT ... ON
+CONFLICT ... DO UPDATE ... WHERE expires_at <= clock_timestamp() RETURNING`.
+Use PostgreSQL time for the new expiry and bound lock/transaction waits.
+Only one concurrent request can commit an unexpired claim. The transaction
+uses synchronous commit and the proxy waits for its acknowledgement before
+signing. Treat a replay
+as the existing generic scoped MFA denial. A database, clock, or uncertain
+commit failure returns a safe unavailable result and mints no approval JWT.
+Durable claim commit is the acceptance point. If commit succeeded, a later
+signing error, network loss, downstream rejection or process restart leaves
+the claim consumed. An uncommitted claim cannot authorize a request. Keep
+the run-bound proof lifetime, FastAPI authorization and M3 idempotency
+unchanged. After ambiguous submission, existing GET-first recovery applies.
+Any permitted explicit retry needs the next authenticator code.
+
+**Clock and retention.** The implementation allows a 2-second maximum
+replica offset from a trusted PostgreSQL clock and a 5-second
+verify-to-claim deadline. Measure clock offset conservatively over a
+bounded clock sample, account for sample round-trip time, and check
+elapsed time with a monotonic timer and a DB-side deadline before commit.
+Fail closed if timestamp bounds or clock health cannot be established.
+Use a 120-second claim lifetime. A verifier at the start of step `k` can
+first accept the code generated for `k+1`. That code remains valid until
+the end of `k+2`, bounding nominal exposure at `3 × 30 = 90` seconds.
+Two replicas can differ by at most `2 × 2 = 4` seconds and the checked
+sample-to-claim interval adds at most 5 seconds. The 99-second bound leaves
+21 seconds of retention margin. The regression test checks both ends of
+the installed verifier window. Recalculate the bound if Better Auth or
+its verifier settings change. Maintain synchronized clocks and pause
+approval admission and cleanup if a clock steps or failover makes the time
+or acknowledged-commit history uncertain. Resume only after the last
+possible acceptance window has drained and clock health is confirmed.
+Equal six-digit values during the hold can be conservatively denied.
+
+Expired claims cease blocking at the specified deadline. The maintenance
+helper `pruneExpiredApprovalTotpClaims` takes a target-verified PostgreSQL
+pool and deletes up to 500 expired replay rows per invocation. It uses the
+expiry index, skips locked rows, rechecks expiration and uses the same
+clock-health guard. There is no scheduled cleanup or public route. Hosted
+operations still need a separately approved invocation and backlog
+monitoring. A delayed purge leaves keyed fingerprints present until the
+next successful invocation. Approval audit, identity and checkpoint
+records are outside this cleanup.
+
+**Rollout and rollback.** Deploy schema first while approval admission
+is paused. All live replicas must enforce claims with the same key before
+approval traffic resumes. During rotation, pause approval admission on
+every replica, drain in-flight submissions, and wait at least 120 seconds
+after the last possible claim or token issuance. Then switch the key and
+pin across the fleet as one paused rollout. Check every replica uses the
+same pinned version and enforcement before opening admission. The same
+drain applies when restoring a previous key. On application rollback,
+keep the table and the claiming signer where compatible. Otherwise, keep
+approval admission disabled. A downgrade refuses to remove a non-empty
+claim table. Any later table removal requires its own approval, paused
+ingress, drained tokens and a verified empty table after bounded expiry
+cleanup. Hosted operations must verify pause, clock and cleanup procedures
+before enabling approval traffic.
+
+**Required isolated PostgreSQL tests.** Use a fresh, separately authorized
+scratch database and synthetic enrolled principals. Keep the base test
+database read-only, verify scratch identity before writes, and dispose of
+only the verified scratch database after testing.
+
+| Case | Acceptance evidence |
+| --- | --- |
+| First use, duplicate, different run/session, A/B/A | The first claim commits and issues one proof. Repeated digits for the same principal yield no proof across runs or sessions, including after a different valid code. Another principal remains independent. |
+| Two service instances | Two DB connections race on the same key. Exactly one commits and signs. The losing request receives the generic MFA denial. |
+| Boundaries, skew and expiry | Both adjacent steps are checked, including the farthest future step. Replay stays blocked across the boundary with opposite permitted skew. Excess drift or delay fails closed. Expired codes fail before claiming. Expired rows can be purged or replaced safely without reopening a still-valid claim. |
+| Invalid input and budget | Invalid usable-format code creates no claim and consumes the existing budget. Exhausted budget prevents verification/claim. Replay consumes the attempt budget. |
+| Restart, outage and signing failure | A restarted instance sees the committed claim. Persistence/uncertain commit errors yield no proof. An intentional signing or network failure after commit cannot reopen the claim. Rotation and rollback admission gates are rehearsed. |
+| Uncertain decision and new code | A committed decision remains one M3 record and GET returns its receipt. If no decision exists and the recorded version is still eligible, the same explicit intent can proceed with the next code. |
+
+**M4D.2B implementation boundary.** The M4D.2A UI still clears the OTP
+and requires a newly displayed code after authorized recovery. The proxy
+returns the existing scoped MFA denial for reuse. The model, migration,
+helper and route changes leave the FastAPI wire contract, M3 decision
+transaction and dependencies unchanged. Live approval acceptance and
+manual Windows Narrator verification remain M4D.3 gates.
