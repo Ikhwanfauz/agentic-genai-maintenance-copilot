@@ -2,7 +2,7 @@
 
 **Last handover update:** 2026-12-07 (Asia/Kuala_Lumpur)
 
-**Phase:** M1 and M2 complete. The V2-dev M3 checkpoint cutover and live acceptance passed. Awaiting owner M3 sign-off.
+**Phase:** M1–M3 complete. M4B visual acceptance passed and the authorized login form hotfix passed verification. Final owner acceptance is pending. M4C remains gated.
 
 ## 1. Fast orientation
 
@@ -1391,3 +1391,220 @@ environments, ZIP archives and the starter prompt. Keep the entire
 backup manifests, local bootstrap and synthetic fixture details.
 `.env.example` is the reviewed template. The local Docker image tags and
 digests are recorded above and do not add staging entries.
+
+## 12. M4A frontend architecture and recruiter UX proposal
+
+- Verified a clean starting worktree on `upgrade/v2` at `5fcd3c5`. The
+  owner confirmed completion of M1–M3 and passing GitHub CI for this commit.
+- Audited the existing Next.js sign-in UI, Better Auth and FastAPI proxy,
+  Backend run/evidence models and durable approval contracts. The proposed
+  public and authenticated experiences, exact stage gates and rollback are
+  in the [M4 design document](docs/m4-frontend-plan.md).
+- Recommend two P-101 replays, grounded inspection and insufficient
+  engineering evidence. Real investigation details use the existing typed
+  endpoints. A minimal verified identity read and a scoped recent-run list
+  are proposed for M4C. Dashboard aggregation is deferred. The replay is
+  independent of auth and backend services.
+- Updated the M4 task and test trackers. No implementation, dependency
+  installation, Docker changes, database operations or live tests occurred.
+  Await owner approval for M4B before coding.
+
+### M4B public landing, guided replay and login
+
+- The owner approved M4B only on `upgrade/v2` at `5fcd3c5` with the
+  existing unstaged M4A planning edits. The approved visual direction
+  uses navy and charcoal surfaces with restrained cyan. The landing
+  explains the workflow and architecture and offers one-click demo access.
+- `/demo` runs two deterministic P-101 cases from the committed evaluation
+  catalog and scripted fixtures. Grounded evidence references match the
+  catalog and literal engineering excerpts match their documents. Shared
+  presentation notes are labelled illustrative. The abstention fixture
+  has no required citations, so its evidence view displays the actual
+  tool references and does not fabricate engineering evidence. The
+  simulated approval and rejection exist in browser memory only.
+- `/login` uses existing email/password, TOTP verification/enrolment, and
+  sign-out routes. After successful authentication the page checks the
+  Better Auth session server-side and shows a temporary confirmation
+  with sign-out and eligible authenticator setup. There is no protected
+  dashboard, application-role read, or history endpoint in this batch.
+  Auth allowlists, proxy, FastAPI, migrations, approval services and
+  Docker topology were unchanged. No real credentials were used.
+- Official Tailwind CSS and its PostCSS integration were added at
+  `4.3.0`, with PostCSS `8.5.34`, using the approved registry and
+  disabled lifecycle scripts. No browser dependency was installed.
+- **Verification:** `npm test` passed **9/9**, including the prior five
+  auth/provisioning cases and four new replay/login tests. The Better Auth
+  suite uses in-memory SQLite and includes real session and TOTP checks.
+  `npm run typecheck`, `npm run build` and Git whitespace checks passed.
+  The production build classified `/` and `/demo` static and `/login`
+  dynamic with auth/database/model settings absent.
+- A temporary loopback Next.js server and the installed Edge browser with
+  an isolated profile passed browser smoke. Checked the landing CTA,
+  keyboard skip link focus, evidence disclosure, both replay outcomes,
+  simulated approval, rejection and reset. Overflow checks passed at
+  320, 390, 768 and 1440 pixels. The browser interceptor allowed only
+  same-origin page and static GETs during the public walkthrough and
+  observed zero protected, external or mutation requests. No database or
+  model service was configured or reached. Login smoke tested the actual
+  unavailable response and mocked invalid credentials, TOTP challenge and
+  invalid code. Live browser sign-in against V2-dev and full accessibility
+  conformance were not exercised.
+- **Changed files:** `frontend/app/page.tsx`, `layout.tsx`, `globals.css`,
+  `demo/page.tsx` and `login/page.tsx`; `frontend/components/site-shell.tsx`,
+  `replay.tsx` and `login-form.tsx`; `frontend/lib/replay.ts` and
+  `login-flow.ts`; `frontend/postcss.config.mjs`, `package.json` and
+  `package-lock.json`; `frontend/tests/replay.test.ts` and
+  `login-flow.test.ts`; `docs/m4-frontend-plan.md`, `TASKS.md`,
+  `TEST_PLAN.md` and this handover. All remain unstaged.
+- V2-dev services and original resources were untouched. M4B is ready
+  for review, with visual/copy acceptance and any separately authorised
+  live browser auth verification outstanding. M4C and M4D remain gated.
+
+### M4B.1 industrial case-file refinement
+
+- Continued on `upgrade/v2` at `5fcd3c5` with the existing M4B worktree
+  changes and the owner's explicit approval for M4B.1 only. The landing
+  now previews the actual synthetic P-101 asset, available evidence and
+  proposed inspection. It uses restrained solid surfaces and the approved
+  copy. The shared mobile header stacks the brand and navigation.
+- The demo displays four anchored sections, Overview / Investigation,
+  Evidence, Assessment and limits, and Proposed work and decision.
+  Evidence stays available while reviewing a proposal and keeps the exact
+  fixture references and source provenance. Fixture confidence stays in
+  the assessment. A missing engineering reference is called out and the
+  abstention has no decision controls. The decision panel distinguishes
+  the original proposal, the browser-only simulation and application
+  state. Its final actions are Back, Review evidence and Restart replay.
+- **Verification PASS.** `npm test` passed **10/10**, including existing
+  auth tests and the replay reference and section checks. `npm run typecheck`
+  passed. `npm run build -- --webpack` passed on an isolated production
+  copy using the existing dependencies with auth, database and provider
+  settings absent. The build reports static `/` and `/demo`.
+- Isolated Edge checks passed at 320, 390, 768 and 1440 px with no
+  horizontal overflow. Verified the keyboard skip link, section focus,
+  visible focus, Space activation of evidence disclosures, exact citations,
+  both simulation outcomes, retained decision on evidence revisit,
+  reset of decision and disclosures, and abstention with no proposal.
+  No protected, external, model or write requests were observed. Login
+  shell rendering was checked without testing live auth.
+- Ten non-empty PNGs, with signatures verified, are in
+  `C:\Users\ikhwa\maintenance-copilot-m4b-screenshots\m4b1-20261207-final`.
+  They cover the landing, grounded evidence, simulated approval,
+  abstention and login at desktop and mobile widths. The isolated
+  screenshot preview was stopped after verification. The earlier
+  M4B preview and V2-dev services were left as they were.
+- **Seven files changed in this pass:** `frontend/app/page.tsx`,
+  `frontend/app/demo/page.tsx`, `frontend/app/globals.css`,
+  `frontend/components/replay.tsx`, `frontend/lib/replay.ts`,
+  `frontend/tests/replay.test.ts` and `HANDOVER.md`. Dependencies,
+  protected API/auth contracts, PostgreSQL and Docker were unchanged.
+  No staging or commit was performed. Owner visual acceptance remains
+  required. M4C and M4D remain gated.
+
+### M4B and M4B.1 initial final review (before the authorized hotfix)
+
+- Owner visual acceptance **PASS** for the landing, guided case file,
+  responsive layout and simulated decision presentation. The final review
+  covered the combined worktree on `upgrade/v2` at `5fcd3c5`.
+- **Security and commit readiness FAIL.** The sign-in, authenticator
+  enrolment and TOTP verification forms in
+  `frontend/components/login-form.tsx` rely on client JavaScript to
+  prevent native submission and omit an explicit POST method. The
+  production-rendered sign-in form contains named email and password
+  controls and no method. When client code is unavailable before
+  hydration or disabled, the browser defaults to GET and may put
+  credentials into a URL, browser history or request logs. No
+  credentials were entered or submitted during this review.
+  [HTML form method](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/form#method)
+- Hold staging and commit. In a separately authorized fix, make all
+  sensitive forms fail closed before hydration and use an explicit POST
+  method. Add a synthetic browser regression with scripts unavailable
+  or delayed, then rerun the hydrated Better Auth/TOTP checks. Preserve
+  the reviewed same-origin auth routes and do not use real credentials
+  in the regression. No implementation correction was made in this review.
+- **Regression PASS.** `npm test` passed 10/10, including the existing
+  Better Auth session, MFA, allowlist and proxy tests and the fixture
+  integrity checks. `npm run typecheck` and `npm run build -- --webpack`
+  passed using installed dependencies in a separate temporary build
+  without auth, database or provider settings. The cold loopback preview
+  returned 200 on `/`, `/demo` and `/login`. The build prerendered the
+  public routes. The public source has no auth/backend import or request
+  path and previous Edge verification observed zero protected, external,
+  model or write requests during both replays. The login failure remains
+  a coverage gap despite the passing test suite.
+- **Git scope verified.** The index is empty. All 19 current candidates
+  are reviewed text files. No secrets or generated files were found in
+  this scope. The apparent OTP URI in the login test uses a synthetic
+  placeholder. The only dependency changes are the already reviewed
+  Tailwind and PostCSS toolchain. M2 auth and proxy contracts, FastAPI,
+  M3 approval services, migrations and deployment files have no diff.
+  No staging, service restart, database action or deployment occurred.
+- **M4C preparation remains gated.** Obtain owner approval for the
+  backend-verified identity and scoped recent history reads or the
+  reference-only fallback. Specify role and ownership, retention and
+  paging, typed responses and isolated test fixtures before implementation.
+
+### M4B authorized authentication form hotfix
+
+- The login component gave native HTML forms no `method`, so they could
+  use GET before React attached the handlers. The sign-in, MFA enrolment,
+  TOTP verification and sign-out forms now explicitly POST to `/login`
+  as their same-origin fallback. Credential controls and submit buttons
+  are disabled until the React hydration effect runs. The hydrated forms
+  still prevent native submission and use the existing same-origin JSON
+  POST requests to Better Auth. No auth routes, origin checks, session
+  settings or dependencies changed.
+- `npm test` passed **11/11**, with no failures or skips. This includes
+  the new checks on all four forms, the existing offline Better Auth
+  invite/session/TOTP test, the origin and proxy tests and the public
+  replay fixture checks.
+- `npm run typecheck` and `npm run build -- --webpack` passed. The
+  production build used copied local dependencies in an ignored directory
+  without auth, database or provider configuration. `/` and `/demo`
+  remained static. `/login` remained server-rendered.
+- Headless Edge verification **PASS** on the isolated loopback production
+  build. With JavaScript disabled, dummy sign-in fields and the submit
+  button were disabled. Forcing native submission produced an empty
+  POST to `/login` and left the dummy values out of the request URL and
+  rendered response. The detached TOTP challenge exercised the fallback
+  after simulated loss of its client handler. Its dummy code stayed in
+  the same-origin POST body, with no disclosure in URLs or the rendered
+  response. With JavaScript enabled, mocked network responses confirmed
+  the existing JSON POST paths and payloads for sign-in and TOTP. The
+  separate offline Better Auth test exercised real Better Auth session
+  and TOTP handling using isolated fixtures. No live auth or database
+  service was used for the browser checks.
+- Focused security and Git review **PASS** on `upgrade/v2` at `5fcd3c5`.
+  The fix closes the native GET leak. The only edits in this batch were
+  the login component, its existing test file and this handover. `git diff
+  --check` passed and the exact worktree manifest still contains 19 files.
+  The index was empty. No credentials or generated files belong in the
+  staging list. No code was staged. Final owner acceptance is pending.
+
+#### Exact current combined M4B staging scope (19 files, pending owner acceptance)
+
+```text
+HANDOVER.md
+TASKS.md
+TEST_PLAN.md
+docs/m4-frontend-plan.md
+frontend/app/demo/page.tsx
+frontend/app/globals.css
+frontend/app/layout.tsx
+frontend/app/login/page.tsx
+frontend/app/page.tsx
+frontend/components/login-form.tsx
+frontend/components/replay.tsx
+frontend/components/site-shell.tsx
+frontend/lib/login-flow.ts
+frontend/lib/replay.ts
+frontend/package-lock.json
+frontend/package.json
+frontend/postcss.config.mjs
+frontend/tests/login-flow.test.ts
+frontend/tests/replay.test.ts
+```
+
+Exclude screenshots, local builds, browser profiles and traces, dependency
+directories, virtual environments, caches, logs, real environment files,
+credentials, OTP material and local database or backup artifacts.

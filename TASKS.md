@@ -49,13 +49,21 @@
 
 **Pre-code decisions:** curated synthetic demo examples (recommend 1–3), login UX, responsive design/story, API types and error behavior.
 
+**M4A review:** See the [frontend and recruiter UX proposal](docs/m4-frontend-plan.md).
+Owner approval is required before M4B. The proposed delivery gates are M4B
+for public landing, replay and login, M4C for the protected investigation
+workspace, and M4D for Supervisor decisions and integrated acceptance.
+
+M4B was implemented under separate owner approval and is pending acceptance.
+Keep the M4C and M4D tasks open.
+
 ### Tasks
 - [ ] T4.1 Set up Next.js + React + TypeScript + Tailwind in contained frontend project; establish typed API client/contracts and lint/type/build/test tools.
 - [ ] T4.2 Implement responsive public landing page with accurate project positioning and hero tagline: “Evidence-Grounded Intelligence. Human-Approved Decisions.” Avoid claiming completed security controls before they are tested.
 - [ ] T4.3 Implement publicly accessible `/demo` with **clickable** synthetic replay (asset choice, evidence/citations, diagnosis, uncertainty, proposed action and clearly simulated approval). It must work without backend/model access and make zero shared writes.
 - [ ] T4.4 Implement login/session-aware `/dashboard` and Operator/Supervisor experiences: investigation, run polling/refresh, evidence and approval; API verifies roles and ownership.
 - [ ] T4.5 Correct stale status UX and clearly distinguish pending/approved/rejected/failed/abstained. Avoid showing a past decision as newly executed.
-- [ ] T4.6 Add accessibility/mobile tests, API contract tests, role UX tests, public-demo offline/no-cost tests and protected E2E flows. Keep legacy Streamlit as fallback during migration until accepted; remove only if owner approves.
+- [ ] T4.6 Add accessibility/mobile tests, API contract tests, role UX tests, public-demo offline/no-cost tests and protected E2E flows. Preserve the legacy Streamlit source and keep its service disabled.
 
 **Acceptance:** public demo starts in one click, no login, no paid LLM calls or shared record writes; authenticated functions operate under backend enforcement; tests for unauthorized access, page states and responsive behavior pass; no regression of existing API.
 

@@ -72,6 +72,27 @@ output and test reports.
 | M7 | Scheduled retention | Verify SQL, log and checkpoint cleanup on isolated data after M3 persistence stabilizes. Confirm the 30-day access limit still works and approval audit history is preserved. | PASS |
 | M7 | Hosted account recovery | Exercise the maintainer workflow, deny unverified Supervisor MFA resets and public self-service, and verify secure single use if recovery codes are enabled. | PASS |
 
+### Proposed M4 acceptance gates
+
+M4A is design only. The following are pending implementation and verification.
+See the [M4 design and acceptance plan](docs/m4-frontend-plan.md).
+
+- M4B: Cold-load and complete both synthetic cases with auth unconfigured and
+  the API, database and model provider unavailable. Record browser requests
+  and fail on protected API calls, cross-origin requests or mutations.
+- M4C: Assert anonymous and deactivated denial, Operator owner isolation,
+  Supervisor scope, the 30-day window and safe paging if history is approved.
+  Verify evidence, abstention, stale views and unknown investigation-start
+  outcome using deterministic fixtures.
+- M4D: Verify TOTP-gated approve/reject, HTTP 202/200/409 body distinctions,
+  bounded polling, single recorded decision and restart recovery in isolated
+  tests. Check keyboard operation, narrow viewport and status announcements.
+
+M4B verification used the production build, nine frontend tests, typecheck,
+and a loopback Edge smoke with unconfigured auth and network interception.
+See [the handover](HANDOVER.md#m4b-public-landing-guided-replay-and-login) for
+the covered browser states and live-auth limitations.
+
 ## 5. Security/role acceptance matrix
 
 | Principal | Public demo | Start own investigation | Read own run | Read another Operator's run | Approve/reject | Org runs |
