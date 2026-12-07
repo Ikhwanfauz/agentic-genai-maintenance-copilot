@@ -149,6 +149,7 @@ def test_read_agent_run_endpoint_returns_status(
         database_session,
         graph,
         "api-run-001",
+        checkpoint_backend=None,
     )
 
 

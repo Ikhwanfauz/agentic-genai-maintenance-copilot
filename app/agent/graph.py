@@ -35,6 +35,9 @@ from app.schemas.investigation import GroundingDecision
 AgentNode = Callable[[AgentState], dict[str, object]]
 WorkOrderProposalNode = AgentNode
 ObservabilitySessionFactory = Callable[[], Session]
+CALL_MODEL_NODE = "call_model"
+SYNTHESIZE_DIAGNOSIS_NODE = "synthesize_diagnosis"
+MODEL_INFERENCE_NODES = (CALL_MODEL_NODE, SYNTHESIZE_DIAGNOSIS_NODE)
 
 
 def _observe_node(
@@ -170,7 +173,7 @@ def build_agent_graph(
     *,
     diagnosis_model: Runnable | None = None,
     proposal_node: WorkOrderProposalNode | None = None,
-    checkpointer: BaseCheckpointSaver | None = None,
+    checkpointer: BaseCheckpointSaver | Literal[True] | None = None,
     observability_session_factory: ObservabilitySessionFactory | None = None,
 ):
 
@@ -246,7 +249,7 @@ def build_agent_graph(
         reject_request_node,
     )
     builder.add_node(
-        "call_model",
+        CALL_MODEL_NODE,
         call_model_node,
     )
     builder.add_node(
@@ -283,7 +286,7 @@ def build_agent_graph(
             on_failure=failed_model_usage_observer,
         )
         builder.add_node(
-            "synthesize_diagnosis",
+            SYNTHESIZE_DIAGNOSIS_NODE,
             synthesis_node,
         )
         builder.add_conditional_edges(

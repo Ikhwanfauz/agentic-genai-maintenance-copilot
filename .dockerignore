@@ -25,6 +25,7 @@ data/*.sqlite3
 data/chroma/
 
 reports/
+.v2-backups/
 tests/
 frontend/
 CODEX_STARTER_PROMPT.txt

@@ -3,7 +3,15 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy import Enum as SQLEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -19,6 +27,7 @@ if TYPE_CHECKING:
 class WorkOrder(TimestampMixin, Base):
     __tablename__ = "work_orders"
     __table_args__ = (
+        UniqueConstraint("source_run_id", name="uq_work_orders_source_run"),
         CheckConstraint(
             "revision > 0",
             name="ck_work_orders_revision_positive",
@@ -74,6 +83,10 @@ class WorkOrder(TimestampMixin, Base):
         unique=True,
         index=True,
         nullable=False,
+    )
+    source_run_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("agent_runs.id", name="fk_work_orders_source_run", ondelete="RESTRICT"),
     )
     executed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),

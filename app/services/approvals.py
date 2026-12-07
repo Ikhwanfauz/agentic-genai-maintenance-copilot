@@ -82,6 +82,8 @@ def _return_existing_decision(
     work_order: WorkOrder,
     approval: Approval,
     decision_input: WorkOrderApprovalDecisionInput,
+    actor_id: str | None,
+    commit: bool,
 ) -> WorkOrderApprovalDecisionOutput:
     expected_status = _work_order_status_for(decision_input.decision)
 
@@ -89,6 +91,7 @@ def _return_existing_decision(
         approval.decision != decision_input.decision
         or work_order.status != expected_status
         or approval.decided_by != decision_input.decided_by
+        or (actor_id is not None and approval.decided_by_principal_id != actor_id)
         or approval.decision_reason != decision_input.decision_reason
         or approval.approval_scope != decision_input.approval_scope
     ):
@@ -101,7 +104,8 @@ def _return_existing_decision(
         approval,
         decision_applied=False,
     )
-    database_session.rollback()
+    if commit:
+        database_session.rollback()
 
     return output
 
@@ -112,11 +116,14 @@ def decide_work_order_approval(
     *,
     decision_clock: ApprovalDecisionClock = utc_now,
     actor_id: str | None = None,
+    commit: bool = True,
 ) -> WorkOrderApprovalDecisionOutput:
     try:
-        work_order = database_session.get(
-            WorkOrder,
-            decision_input.work_order_id,
+        work_order = database_session.scalar(
+            select(WorkOrder)
+            .where(WorkOrder.id == decision_input.work_order_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
 
         if work_order is None:
@@ -129,10 +136,13 @@ def decide_work_order_approval(
             )
 
         approval = database_session.scalar(
-            select(Approval).where(
+            select(Approval)
+            .where(
                 Approval.work_order_id == work_order.id,
                 Approval.request_version == decision_input.request_version,
             )
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
 
         if approval is None:
@@ -150,6 +160,8 @@ def decide_work_order_approval(
                 work_order,
                 approval,
                 decision_input,
+                actor_id,
+                commit,
             )
 
         if approval.approval_scope != decision_input.approval_scope:
@@ -182,15 +194,14 @@ def decide_work_order_approval(
         approval.decision_reason = decision_input.decision_reason
         work_order.status = _work_order_status_for(decision_input.decision)
 
-        database_session.commit()
-        database_session.refresh(work_order)
-        database_session.refresh(approval)
-
-        return _build_decision_output(
+        output = _build_decision_output(
             work_order,
             approval,
             decision_applied=True,
         )
+        if commit:
+            database_session.commit()
+        return output
     except WorkOrderServiceError:
         database_session.rollback()
         raise

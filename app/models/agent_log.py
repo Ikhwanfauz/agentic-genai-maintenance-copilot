@@ -59,6 +59,10 @@ class AgentRun(Base):
             "status IN ('running', 'waiting_for_approval') OR completed_at IS NOT NULL",
             name="ck_agent_runs_completion_timestamp",
         ),
+        CheckConstraint(
+            "checkpoint_backend IS NULL OR (checkpoint_backend = 'postgres' AND thread_id = id)",
+            name="ck_agent_runs_checkpoint_binding",
+        ),
     )
 
     id: Mapped[str] = mapped_column(
@@ -71,6 +75,7 @@ class AgentRun(Base):
         index=True,
         nullable=False,
     )
+    checkpoint_backend: Mapped[str | None] = mapped_column(String(16))
     owner_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("auth_principals.id", ondelete="RESTRICT"), index=True
     )

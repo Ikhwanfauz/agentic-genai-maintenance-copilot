@@ -1,7 +1,7 @@
 import logging
 from typing import cast
 
-from fastapi import HTTPException, Request, status
+from fastapi import FastAPI, HTTPException, Request, status
 
 from app.services.agent_workflows import AgentGraph
 
@@ -18,7 +18,11 @@ def _runtime_unavailable() -> HTTPException:
 def get_agent_graph(
     request: Request,
 ) -> AgentGraph:
-    application_state = request.app.state
+    return get_application_graph(request.app)
+
+
+def get_application_graph(application: FastAPI) -> AgentGraph:
+    application_state = application.state
     graph = getattr(
         application_state,
         "agent_graph",

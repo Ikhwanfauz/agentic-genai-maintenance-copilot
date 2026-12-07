@@ -1,5 +1,6 @@
 from app.models.agent_log import AgentRun, AgentStep, ToolCall
 from app.models.approval import Approval
+from app.models.approval_resume import ApprovalResumeJob
 from app.models.asset import Asset
 from app.models.maintenance import MaintenanceRecord
 from app.models.principal import MfaAttempt, Principal
@@ -11,6 +12,7 @@ __all__ = [
     "AgentRun",
     "AgentStep",
     "Approval",
+    "ApprovalResumeJob",
     "Asset",
     "MaintenanceRecord",
     "MfaAttempt",

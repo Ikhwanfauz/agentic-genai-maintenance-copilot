@@ -1,12 +1,16 @@
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from threading import Lock
 
+from langchain_core.runnables import Runnable, RunnableLambda
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.agent.checkpoint import open_sqlite_checkpointer
+from app.agent.checkpoint_admin import active_legacy_runs
 from app.agent.graph import build_agent_graph
+from app.agent.postgres_checkpoint import PostgresAgentGraph, postgres_checkpoint_is_ready
 from app.agent.proposal import create_propose_work_order_node
 from app.agent.synthesis import bind_diagnosis_output
 from app.agent.tool_adapters import (
@@ -55,24 +59,49 @@ def open_agent_runtime(
             )
         )
 
-        raw_model = create_chat_model(resolved_settings)
-        investigation_model = bind_investigation_tools(
-            raw_model,
-            tools,
-        )
-        diagnosis_model = bind_diagnosis_output(raw_model)
+        model_lock = Lock()
+        models: tuple[Runnable, Runnable] | None = None
+
+        def inference_models() -> tuple[Runnable, Runnable]:
+            nonlocal models
+            with model_lock:
+                if models is None:
+                    raw_model = create_chat_model(resolved_settings)
+                    models = (
+                        bind_investigation_tools(raw_model, tools),
+                        bind_diagnosis_output(raw_model),
+                    )
+                return models
+
         proposal_node = create_propose_work_order_node(session_factory)
 
-        with open_sqlite_checkpointer(resolved_settings.langgraph_checkpoint_path) as checkpointer:
-            graph = build_agent_graph(
-                investigation_model,
+        def compile_graph(checkpointer=None):
+            # RunnableLambda invokes the returned binding with the original input and config.
+            # Checkpoint reads and approval nodes never call either inference runnable.
+            return build_agent_graph(
+                RunnableLambda(lambda _messages: inference_models()[0], name="investigation_model"),
                 tools,
-                diagnosis_model=diagnosis_model,
+                diagnosis_model=RunnableLambda(
+                    lambda _messages: inference_models()[1], name="diagnosis_model"
+                ),
                 proposal_node=proposal_node,
                 checkpointer=checkpointer,
                 observability_session_factory=session_factory,
             )
 
-            yield AgentRuntime(graph=graph)
+        if resolved_settings.langgraph_checkpoint_backend == "postgres":
+            with session_factory() as database:
+                if active_legacy_runs(database):
+                    raise RuntimeError("Unresolved legacy approvals block PostgreSQL cutover.")
+            if not postgres_checkpoint_is_ready(resolved_settings.database_url):
+                raise RuntimeError("PostgreSQL checkpoint schema is not ready.")
+            # The wrapper binds a real saver for each read or locked write session.
+            graph = compile_graph(checkpointer=True)
+            yield AgentRuntime(graph=PostgresAgentGraph(graph, resolved_settings.database_url))
+        else:
+            with open_sqlite_checkpointer(
+                resolved_settings.langgraph_checkpoint_path
+            ) as checkpointer:
+                yield AgentRuntime(graph=compile_graph(checkpointer))
     finally:
         vector_engine.dispose()

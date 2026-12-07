@@ -86,15 +86,17 @@ jobs:
         run: python -m pip install -r requirements-dev.txt
       - name: Apply migrations to the disposable database
         run: DATABASE_URL="$V2_POSTGRES_TEST_URL" python -m alembic upgrade head
+      - name: Create and verify the disposable checkpoint schema
+        run: DATABASE_URL="$V2_POSTGRES_TEST_URL" python -m app.agent.checkpoint_admin setup-test
       - name: Verify PostgreSQL readiness against the migrated schema
         run: >-
-          DATABASE_URL="$V2_POSTGRES_TEST_URL"
+          DATABASE_URL="$V2_POSTGRES_TEST_URL" LANGGRAPH_CHECKPOINT_BACKEND=postgres
           python -c 'from app.main import app; from fastapi.testclient import TestClient;
           response = TestClient(app).get("/ready"); assert response.status_code == 200, response.text'
-      - name: Run pgvector tests
+      - name: Run pgvector and durable approval tests
         env:
           RUN_POSTGRES_TESTS: "1"
-        run: python -m pytest -q tests/test_pgvector_store.py
+        run: python -m pytest -q tests/test_pgvector_store.py tests/test_m3_postgres.py
 
   container:
     name: Docker build and health smoke test

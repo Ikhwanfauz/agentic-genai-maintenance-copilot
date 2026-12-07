@@ -65,6 +65,53 @@ displayed setup key to a local authenticator and confirming a current code.
 Enter a current code in the `totp` field on the same-origin approval proxy
 request. Do not save the enrolment URL or code in test evidence.
 
+## Historical M2 V2-dev verification and provisioning
+
+V2-dev now runs M3. The M2 schema and invite bootstrap below is retained for
+the pre-cutover procedure and deliberately refuses the current M3 schema.
+See the [M3 runbook](m3-approval-reliability.md#v2-dev-cutover-and-recovery)
+for the live topology and restart procedure.
+
+Run a separate V2-dev verification pair on `maintenance-copilot-v2-dev_default`.
+Preserve the existing PostgreSQL and runtime volumes. The temporary API and
+Better Auth service can share a network namespace and use loopback for both
+internal requests. Publish only the browser port on host loopback. Keep the
+database without a host port. Verify routing before database writes. Use the
+verified browser origin as `BETTER_AUTH_URL` and `AUTH_ISSUER`, and the actual
+internal endpoints as `AUTH_JWKS_URL` and `MAINTENANCE_API_ORIGIN`. Use the same
+`AUTH_AUDIENCE`. Plain HTTP bridge hostnames fail the existing trust checks.
+
+Verify the project, database role, backup checksum, cluster identity, and
+pre-change row fingerprints. Supply `V2_DEV_AUTH_EXPECTED_SYSTEM_ID` from the
+verified backup manifest and the private V2-dev DSN as `AUTH_DATABASE_URL`.
+The dev provisioner permits only `postgres:5432`, database
+`maintenance_copilot_v2_dev` and role `maintenance_v2_dev`. It checks the live
+cluster ID in a read-only transaction. Apply only the reviewed M2 Alembic
+revision `4b8f2c1d7e90` to prepare the application principal and MFA tables.
+Keep the checkpoint backend set to SQLite during auth verification.
+
+In the verified Linux auth runtime, run from its frontend directory:
+
+```sh
+node scripts/bootstrap-dev-auth.ts schema
+node scripts/bootstrap-dev-auth.ts invite
+```
+
+For each invite, privately set `DEV_INVITE_EMAIL` to a unique
+`m3-v2-dev-…@example.invalid` address and set `DEV_INVITE_PASSWORD` and
+`DEV_INVITE_ROLE` to a randomly generated password and the intended role.
+The command refuses to reuse an account or replace an existing schema. If
+schema setup or a principal link stops partway, review before retrying. The
+V2-test commands retain their separate target guards.
+
+The temporary M3 API's full `/ready` check still expects the M3 Alembic head.
+Use the verification pair for M2 auth checks while cutover is gated. Valid
+Supervisor MFA proof for a random nonexistent run must reach the scoped
+lookup and return `404`. Invalid or missing MFA and an Operator approval
+attempt must return `403`. This needs no new run, work order, or approval.
+Verify disabled-account denial with an existing session and compare
+pre-existing row fingerprints after the batch.
+
 ## Hosted account recovery policy
 
 Hosted recovery will use a controlled maintainer process. Public self-registration

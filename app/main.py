@@ -1,4 +1,5 @@
 import logging
+from asyncio import Event, create_task, wait_for
 from collections.abc import (
     AsyncIterator,
     Callable,
@@ -12,16 +13,21 @@ from threading import Lock
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
+from app.agent.postgres_checkpoint import PostgresAgentGraph
 from app.agent.runtime import (
     AgentRuntime,
     open_agent_runtime,
 )
+from app.api.dependencies import get_application_graph
 from app.api.maintenance_lookup import router as maintenance_lookup_router
 from app.api.routes.agent import router as agent_router
 from app.api.routes.health import router as health_router
 from app.core.config import get_settings
 from app.core.logging import configure_logging
+from app.db.session import SessionLocal
+from app.services.durable_approvals import due_approval_runs, reconcile_one
 
 settings = get_settings()
 configure_logging(settings)
@@ -38,15 +44,44 @@ def create_default_agent_runtime() -> AbstractContextManager[AgentRuntime]:
     return open_agent_runtime(settings)
 
 
+async def reconcile_approvals(application: FastAPI, stopping: Event) -> None:
+    while not stopping.is_set():
+        try:
+            runs = await run_in_threadpool(due_approval_runs, SessionLocal)
+            if runs and not stopping.is_set():
+                graph = await run_in_threadpool(get_application_graph, application)
+                if not isinstance(graph, PostgresAgentGraph):
+                    raise RuntimeError("Approval worker requires the PostgreSQL graph.")
+                for run_id in runs:
+                    if stopping.is_set():
+                        break
+                    await run_in_threadpool(reconcile_one, SessionLocal, graph, run_id)
+        except Exception as error:
+            logger.warning("Approval worker pass deferred (%s)", type(error).__name__)
+        try:
+            await wait_for(stopping.wait(), timeout=2)
+        except TimeoutError:
+            pass
+
+
 @asynccontextmanager
 async def lifespan(
     application: FastAPI,
 ) -> AsyncIterator[None]:
     logger.info("Application starting")
+    stopping = Event()
+    worker = (
+        create_task(reconcile_approvals(application, stopping))
+        if get_settings().langgraph_checkpoint_backend == "postgres"
+        else None
+    )
 
     try:
         yield
     finally:
+        if worker is not None:
+            stopping.set()
+            await worker
         runtime_context = getattr(
             application.state,
             "agent_runtime_context",

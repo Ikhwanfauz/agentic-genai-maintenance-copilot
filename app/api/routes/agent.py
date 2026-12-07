@@ -5,6 +5,7 @@ from fastapi import (
     Depends,
     HTTPException,
     Request,
+    Response,
     status,
 )
 from sqlalchemy.orm import Session
@@ -20,6 +21,7 @@ from app.schemas.agent_api import (
     AgentInvestigationStartRequest,
     AgentRunResponse,
     ApprovalDecisionRequest,
+    ApprovalReceipt,
     InvestigationRequest,
 )
 from app.services.agent_workflows import (
@@ -27,6 +29,7 @@ from app.services.agent_workflows import (
     get_agent_run,
     start_agent_investigation,
 )
+from app.services.durable_approvals import approval_receipt, queue_approval
 from app.services.exceptions import (
     AgentRunApprovalStateError,
     AgentRunNotFoundError,
@@ -34,6 +37,7 @@ from app.services.exceptions import (
     AgentWorkflowPersistenceError,
     AgentWorkflowServiceError,
     AgentWorkflowStateError,
+    ApprovalAuthorizationError,
     WorkOrderPersistenceError,
     WorkOrderServiceError,
 )
@@ -54,6 +58,9 @@ ApprovalPrincipal = Annotated[Principal, Depends(require_supervisor)]
 def _raise_http_error(
     error: Exception,
 ) -> NoReturn:
+    if isinstance(error, ApprovalAuthorizationError):
+        raise HTTPException(403, "Supervisor access required.") from error
+
     if isinstance(error, AgentRunNotFoundError):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -128,6 +135,9 @@ def start_investigation(
             get_agent_graph(http_request),
             AgentInvestigationStartRequest.model_validate(request.model_dump()),
             owner_id=principal.id,
+            checkpoint_backend="postgres"
+            if settings.langgraph_checkpoint_backend == "postgres"
+            else None,
             model_provider=settings.llm_provider,
             model_name=model_name,
         )
@@ -138,7 +148,7 @@ def start_investigation(
 
 @router.get(
     "/runs/{run_id}",
-    response_model=AgentRunResponse,
+    response_model=AgentRunResponse | ApprovalReceipt,
     summary="Get an agent run",
 )
 def read_agent_run(
@@ -146,14 +156,21 @@ def read_agent_run(
     http_request: Request,
     principal: CurrentPrincipal,
     database_session: DatabaseSession,
-) -> AgentRunResponse:
+) -> AgentRunResponse | ApprovalReceipt:
     require_owned_run(database_session, run_id, principal)
     try:
+        durable = get_settings().langgraph_checkpoint_backend == "postgres"
+        receipt = approval_receipt(database_session, run_id) if durable else None
+        if receipt is not None and receipt.approval_sync != "completed":
+            return receipt
         result = get_agent_run(
             database_session,
             get_agent_graph(http_request),
             run_id,
+            checkpoint_backend="postgres" if durable else None,
         )
+        if receipt is not None:
+            result = result.model_copy(update={"approval_sync": "completed"})
         return _safe_response(result)
     except AgentWorkflowServiceError as error:
         _raise_http_error(error)
@@ -161,27 +178,41 @@ def read_agent_run(
 
 @router.post(
     "/runs/{run_id}/approval",
-    response_model=AgentRunResponse,
+    response_model=AgentRunResponse | ApprovalReceipt,
+    responses={
+        202: {"model": ApprovalReceipt},
+        409: {"description": "Conflicting or blocked approval"},
+    },
     summary="Apply a human approval decision",
 )
 def decide_run_approval(
     run_id: str,
     request: ApprovalDecisionRequest,
     http_request: Request,
+    response: Response,
     supervisor: ApprovalPrincipal,
     database_session: DatabaseSession,
-) -> AgentRunResponse:
+) -> AgentRunResponse | ApprovalReceipt:
     require_owned_run(database_session, run_id, supervisor)
+    decision = AgentApprovalDecisionRequest(
+        **request.model_dump(exclude={"decision_reason"}),
+        decision_reason=redact_text(request.decision_reason),
+        decided_by=supervisor.id,
+    )
     try:
+        if get_settings().langgraph_checkpoint_backend == "postgres":
+            receipt = queue_approval(
+                database_session, lambda: get_agent_graph(http_request), run_id, decision
+            )
+            response.status_code = {"pending": 202, "completed": 200, "blocked": 409}[
+                receipt.approval_sync
+            ]
+            return receipt
         result = decide_agent_run_approval(
             database_session,
             get_agent_graph(http_request),
             run_id,
-            AgentApprovalDecisionRequest(
-                **request.model_dump(exclude={"decision_reason"}),
-                decision_reason=redact_text(request.decision_reason),
-                decided_by=supervisor.id,
-            ),
+            decision,
             actor_id=supervisor.id,
         )
         return _safe_response(result)

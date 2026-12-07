@@ -69,7 +69,7 @@ def test_checkpoint_probe_does_not_create_state(tmp_path) -> None:
 
 @pytest.mark.parametrize(
     ("schema_present", "revisions", "expected"),
-    [(True, ["4b8f2c1d7e90"], True), (True, ["old"], False), (False, [], False)],
+    [(True, ["3ef9a24c861b"], True), (True, ["old"], False), (False, [], False)],
 )
 def test_postgres_probe_requires_tables_and_current_migrations(
     monkeypatch, schema_present, revisions, expected

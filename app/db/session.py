@@ -70,7 +70,7 @@ def _expected_migration_heads() -> frozenset[str]:
     return frozenset(ScriptDirectory(str(migrations)).get_heads())
 
 
-def postgres_schema_is_ready() -> bool:
+def postgres_schema_is_ready(*, require_no_legacy_runs: bool = False) -> bool:
     if engine.url.get_backend_name() != "postgresql":
         return False
 
@@ -97,7 +97,17 @@ def postgres_schema_is_ready() -> bool:
             if not schema_present:
                 return False
             revisions = connection.scalars(text("SELECT version_num FROM alembic_version"))
-            return frozenset(revisions) == _expected_migration_heads()
+            if frozenset(revisions) != _expected_migration_heads():
+                return False
+            if require_no_legacy_runs:
+                return not connection.scalar(
+                    text(
+                        "SELECT EXISTS (SELECT 1 FROM public.agent_runs "
+                        "WHERE checkpoint_backend IS NULL AND owner_id IS NOT NULL "
+                        "AND status IN ('running', 'waiting_for_approval'))"
+                    )
+                )
+            return True
     finally:
         probe_engine.dispose()
 

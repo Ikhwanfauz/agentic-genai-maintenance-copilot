@@ -3,9 +3,11 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
+from psycopg import Error as PostgresError
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.agent.postgres_checkpoint import postgres_checkpoint_is_ready
 from app.core.config import get_settings
 from app.db.session import postgres_schema_is_ready
 
@@ -49,12 +51,17 @@ def health_check() -> HealthResponse:
 
 @router.get("/ready", response_model=ReadinessResponse, summary="Check deployment readiness")
 def readiness_check() -> ReadinessResponse:
+    settings = get_settings()
     try:
-        is_ready = (
-            checkpoint_storage_is_ready(get_settings().langgraph_checkpoint_path)
-            and postgres_schema_is_ready()
+        checkpoint_ready = (
+            postgres_checkpoint_is_ready(settings.database_url)
+            if settings.langgraph_checkpoint_backend == "postgres"
+            else checkpoint_storage_is_ready(settings.langgraph_checkpoint_path)
         )
-    except (OSError, SQLAlchemyError):
+        is_ready = checkpoint_ready and postgres_schema_is_ready(
+            require_no_legacy_runs=settings.langgraph_checkpoint_backend == "postgres"
+        )
+    except (OSError, PostgresError, SQLAlchemyError, ValueError):
         is_ready = False
     if not is_ready:
         raise HTTPException(

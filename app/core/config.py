@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     maintenance_api_timeout_seconds: float = Field(default=120.0, gt=0)
     database_url: str = "sqlite:///./data/maintenance_copilot.db"
     langgraph_checkpoint_path: str = "./data/langgraph_checkpoints.sqlite"
+    langgraph_checkpoint_backend: Literal["sqlite", "postgres"] = "sqlite"
     auth_issuer: str | None = None
     auth_audience: str = "maintenance-copilot-api"
     auth_jwks_url: str | None = None

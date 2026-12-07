@@ -105,6 +105,12 @@ class AgentApprovalDecisionRequest(ApprovalDecisionRequest):
         return " ".join(value.split()) if isinstance(value, str) else value
 
 
+class ApprovalReceipt(AgentApiModel):
+    run_id: str
+    approval_sync: Literal["pending", "completed", "blocked"]
+    approval_decision: WorkOrderApprovalDecisionOutput
+
+
 class AgentRunResponse(AgentApiModel):
     run_id: str = Field(
         min_length=1,
@@ -121,6 +127,9 @@ class AgentRunResponse(AgentApiModel):
     work_order_proposal: WorkOrderProposalOutput | None = None
     approval_interrupt: WorkOrderApprovalInterrupt | None = None
     approval_decision: WorkOrderApprovalDecisionOutput | None = None
+    approval_sync: Literal["completed"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     final_response: str | None = Field(
         default=None,
         max_length=10000,
