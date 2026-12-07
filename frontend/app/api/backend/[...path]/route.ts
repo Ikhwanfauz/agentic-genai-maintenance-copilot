@@ -1,5 +1,7 @@
 import { getAuth } from "../../../../lib/auth";
-import { apiTarget, reply, reserveTotpAttempt, sameOriginWrite, sessionHeaders } from "../../../../lib/auth-boundary";
+import { apiTarget, historyQuery, reply, reserveTotpAttempt, sameOriginWrite, sessionHeaders } from "../../../../lib/auth-boundary";
+import { verifiedWorkspaceIdentity, workspaceContext } from "../../../../lib/workspace-identity";
+import { validWorkspaceContext, workspaceChangedHeader, workspaceContextHeader, workspaceRoleHeader } from "../../../../lib/workspace-scope";
 
 type Context = { params: Promise<{ path: string[] }> };
 
@@ -14,6 +16,12 @@ async function forward(request: Request, context: Context): Promise<Response> {
     }
     const session = await auth.api.getSession({ headers });
     if (!session || session.user.banned) return reply({ detail: "Authentication required." }, 401);
+    const upstreamUrl = new URL(target.path, apiOrigin);
+    if (target.path === "/agent/runs") {
+      const query = historyQuery(new URL(request.url).searchParams);
+      if (!query) return reply({ detail: "Invalid request." }, 422);
+      upstreamUrl.search = query.toString();
+    }
     let body: Record<string, unknown> | undefined;
     if (request.method === "POST") {
       try {
@@ -47,15 +55,27 @@ async function forward(request: Request, context: Context): Promise<Response> {
         ...(target.approval ? { run_id: target.approval } : {}),
       } },
     });
-    const response = await fetch(new URL(target.path, apiOrigin), {
+    const upstreamHeaders = new Headers({ Authorization: `Bearer ${token}`, "Content-Type": "application/json" });
+    const expectedContext = request.headers.get(workspaceContextHeader);
+    if (expectedContext !== null && !target.approval && target.path.startsWith("/agent/")) {
+      const identity = await verifiedWorkspaceIdentity(apiOrigin, token);
+      if ("status" in identity) return reply({ detail: "Workspace access could not be verified." }, identity.status);
+      if (!validWorkspaceContext(expectedContext) || expectedContext !== workspaceContext(session.session.id, session.user.id, identity)) {
+        return reply({ detail: "Workspace access changed." }, 409, new Headers({ [workspaceChangedHeader]: "1" }));
+      }
+      upstreamHeaders.set(workspaceRoleHeader, identity.role);
+    }
+    const response = await fetch(upstreamUrl, {
       method: request.method,
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      headers: upstreamHeaders,
       body: body === undefined ? undefined : JSON.stringify(body),
       cache: "no-store",
       redirect: "error",
       signal: AbortSignal.timeout(120_000),
     });
-    return reply(await response.json(), response.status);
+    const resultHeaders = new Headers();
+    if (response.headers.get(workspaceChangedHeader) === "1") resultHeaders.set(workspaceChangedHeader, "1");
+    return reply(await response.json(), response.status, resultHeaders);
   } catch {
     return reply({ detail: "The protected service is temporarily unavailable." }, 503);
   }

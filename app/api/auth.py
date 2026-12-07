@@ -5,10 +5,12 @@ from typing import Annotated
 from urllib.parse import urlsplit
 
 import jwt
-from fastapi import Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.config import get_settings
 from app.db.session import get_db
@@ -16,6 +18,7 @@ from app.models.agent_log import AgentRun
 from app.models.principal import Principal, PrincipalRole
 
 bearer = HTTPBearer(auto_error=False)
+router = APIRouter(prefix="/auth", tags=["auth"])
 ALGORITHM = "EdDSA"
 APPROVAL_MAX_AGE = 120
 
@@ -133,10 +136,28 @@ def _active_principal(database: Session, token: AccessToken) -> Principal:
     return principal
 
 
-def require_principal(token: VerifiedToken, database: AuthDatabase) -> Principal:
+def require_principal(token: VerifiedToken, database: AuthDatabase, request: Request) -> Principal:
     if token.purpose != "api":
         raise _unauthenticated()
-    return _active_principal(database, token)
+    principal = _active_principal(database, token)
+    expected_role = request.headers.get("X-Workspace-Expected-Role")
+    if expected_role is not None and expected_role != principal.role:
+        raise HTTPException(
+            409, "Workspace access changed.", headers={"X-Workspace-Context-Changed": "1"}
+        )
+    return principal
+
+
+class PrincipalCapabilities(BaseModel):
+    role: PrincipalRole
+    can_start_investigation: bool
+
+
+@router.get("/me", summary="Get the current workspace role and capabilities")
+def read_identity(
+    principal: Annotated[Principal, Depends(require_principal)],
+) -> PrincipalCapabilities:
+    return PrincipalCapabilities(role=PrincipalRole(principal.role), can_start_investigation=True)
 
 
 def verify_approval_token(run_id: str, token: VerifiedToken) -> AccessToken:
@@ -155,12 +176,15 @@ def require_supervisor(
     return principal
 
 
-def require_owned_run(database: Session, run_id: str, principal: Principal) -> None:
+def visible_run_conditions(principal: Principal) -> tuple[ColumnElement[bool], ...]:
     cutoff = datetime.now(UTC) - timedelta(days=get_settings().investigation_retention_days)
-    statement = select(AgentRun.id).where(
-        AgentRun.id == run_id, AgentRun.owner_id.is_not(None), AgentRun.started_at >= cutoff
-    )
+    conditions = (AgentRun.owner_id.is_not(None), AgentRun.started_at >= cutoff)
     if principal.role == PrincipalRole.OPERATOR:
-        statement = statement.where(AgentRun.owner_id == principal.id)
+        return (*conditions, AgentRun.owner_id == principal.id)
+    return conditions
+
+
+def require_owned_run(database: Session, run_id: str, principal: Principal) -> None:
+    statement = select(AgentRun.id).where(AgentRun.id == run_id, *visible_run_conditions(principal))
     if database.scalar(statement) is None:
         raise HTTPException(404, "Investigation not found.")

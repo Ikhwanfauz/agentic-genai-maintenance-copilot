@@ -93,10 +93,10 @@ jobs:
           DATABASE_URL="$V2_POSTGRES_TEST_URL" LANGGRAPH_CHECKPOINT_BACKEND=postgres
           python -c 'from app.main import app; from fastapi.testclient import TestClient;
           response = TestClient(app).get("/ready"); assert response.status_code == 200, response.text'
-      - name: Run pgvector and durable approval tests
+      - name: Run pgvector, durable approval and scoped run history tests
         env:
           RUN_POSTGRES_TESTS: "1"
-        run: python -m pytest -q tests/test_pgvector_store.py tests/test_m3_postgres.py
+        run: python -m pytest -q tests/test_pgvector_store.py tests/test_m3_postgres.py tests/test_m4c_history.py
 
   container:
     name: Docker build and health smoke test

@@ -2,7 +2,7 @@
 
 **Last handover update:** 2026-12-07 (Asia/Kuala_Lumpur)
 
-**Phase:** M1–M3 complete. M4B visual acceptance passed and the authorized login form hotfix passed verification. Final owner acceptance is pending. M4C remains gated.
+**Phase:** M1–M4B complete, including M4B.1 and the login form hotfix. The owner accepted M4C.3B live integration. The final-audit workspace isolation fix awaits owner review. Manual screen-reader verification remains pending. M4D remains gated.
 
 ## 1. Fast orientation
 
@@ -1608,3 +1608,356 @@ frontend/tests/replay.test.ts
 Exclude screenshots, local builds, browser profiles and traces, dependency
 directories, virtual environments, caches, logs, real environment files,
 credentials, OTP material and local database or backup artifacts.
+
+### M4C focused planning review
+
+- The workspace started clean on `upgrade/v2` at `9dae1cb`. The owner
+  confirmed M4B acceptance and passing GitHub CI for that commit.
+- Source review confirmed the current principal and ownership checks,
+  synchronous start, M3 detail/receipt shapes, SQL run fields and the
+  narrow Next.js proxy. `/auth/me` and list `/agent/runs` do not exist yet.
+- The [M4C contract plan](docs/m4-frontend-plan.md#m4c-contract-and-operator-workspace)
+  specifies the two minimal reads, bounded scoped history, Operator workspace
+  states, safe handling of unknown POST outcomes, and three verification
+  batches. Owner approval is required before coding or test-environment writes.
+- Only planning documents changed. No runtime tests, service operations,
+  migrations, live model calls or staging were performed.
+
+### M4C.1 backend contract implementation
+
+- Implemented `GET /auth/me` using the existing JWT and current local
+  principal checks. It returns only `role` and `can_start_investigation`.
+  Added no-store handling for `/auth/` and kept identity off the browser
+  proxy for the planned server-side loader.
+- Implemented `GET /agent/runs` with the same ownership and configurable
+  retention rules as detail. The SQL projection includes only PostgreSQL
+  run ID, persisted status and timestamps. Unknown status maps to `unknown`.
+  Pages use the approved 20 default and 50 maximum, timestamp/UUID keyset
+  order and a validated cursor. The cursor cannot extend access and does
+  not require a row lookup. The exact proxy allowlist forwards only the
+  `limit` and `cursor` parameters for this GET. Existing origin, cookie
+  and MFA checks and start, detail and approval contracts were preserved.
+- Offline scoped regression via `python -m pytest -q -p no:cacheprovider`
+  passed **75**, failed **0**, and skipped **12** PostgreSQL-only cases.
+  The selected files were `test_m4c_history.py`, `test_m2_access.py`,
+  `test_m3_postgres.py`, `test_agent_api_schemas.py`, `test_agent_api_routes.py`,
+  `test_agent_api_journey.py`, `test_agent_app_runtime.py`,
+  `test_agent_runtime.py`, `test_agent_approval_pause.py`,
+  `test_agent_approval_graph.py` and `test_approval_service.py`. The first
+  sandboxed attempt timed out inside Windows asyncio socket-pair setup.
+  The bounded rerun outside the sandbox passed from a separate temporary
+  directory using in-memory SQLite, disabled PostgreSQL and offline settings.
+- Scoped PostgreSQL verification passed **5**, failed **0**, and skipped
+  **0**. Before the run, Docker inspection matched project
+  `maintenance-copilot-v2-test`, network `maintenance-copilot-v2-test_default`,
+  volume `maintenance-copilot-v2-test_pgdata` and `127.0.0.1:15432`.
+  Read-only container and host SQL matched database `maintenance_copilot_v2_test`,
+  role `maintenance_v2_test` and Alembic revision `3ef9a24c861b`.
+  `RUN_POSTGRES_TESTS=1` exercised `test_history_eligibility_and_scope[postgres]`,
+  `test_keyset_ties_and_newer_insertion[postgres]`, and the existing M3
+  stale/expired/unauthorized decision, approval HTTP contract and authenticated
+  restart recovery tests. M4C fixture writes rolled back. The existing M3
+  tests used their normal individually named synthetic records in V2-test.
+  The PostgreSQL CI job now selects the new history tests alongside its
+  existing suites. No migration or Docker service change was needed.
+- `npm test` passed **12**, failed **0**, and skipped **0**. `npm run typecheck`,
+  `ruff check .`, `ruff format --check .` (221 files) and `git diff --check`
+  passed. The SQL-only tests asserted that neither new read initialized
+  the graph. No provider inference, dependency installation, V2-dev or
+  original resource changes, staging, commit or push occurred.
+- Verified branch `upgrade/v2`, baseline commit `9dae1cb`. No technical
+  blocker identified for M4C.2. The protected layout, server-side identity
+  loader, typed workspace and browser integration remain pending separate
+  owner approval. No Supervisor approval UI was implemented.
+
+### M4C.2 protected investigation workspace
+
+- `/dashboard` uses the existing Better Auth cookie on the server and a
+  server-signed API token to verify identity at FastAPI `GET /auth/me`. It
+  renders the verified role and start capability, renders the first scoped
+  history page, and uses the existing protected proxy for history refresh,
+  cursor paging and explicit investigation starts. `/login` links users with
+  an active session to the workspace while preserving authenticator setup,
+  MFA verification, sign-out and the native-form safety fix.
+- `/dashboard/runs/[runId]` requests detail only after verifying identity.
+  Typed data projections distinguish a full run from an approval receipt.
+  The UI renders diagnosis or abstention, plain-text citations, evidence
+  provenance, confidence rationale and limits. Work proposals and decisions
+  are read-only. Reconciliation has separate pending, blocked and completed
+  states. A receipt-only page states when evidence is unavailable. A transient
+  refresh failure labels evidence already loaded for that run as stale.
+- Protected pages are dynamic, and production responses use no-store.
+  Sign-in recovery links have fixed same-origin targets. A reported 401 or
+  403 removes protected content, and a 404 removes the affected detail. The
+  client hides its private snapshot on page exit and revalidates it if the
+  browser restores it. Session or authorization changes are detected on
+  protected navigation/reads. The UI has no push-based revocation channel.
+  Tokens stay server-side. No FastAPI, schema, database or Docker changes.
+- Investigation starts require an explicit user action. Ambiguous upstream
+  responses show **Submission outcome unknown**, offer a history refresh,
+  and never trigger another POST. The same form checks basic request limits
+  and disables repeat submission while waiting. Detail refresh is limited to
+  one GET at a time and up to six foreground polls in a one-minute window.
+  Terminal and blocked states stop automatic refresh, and hidden tabs do not
+  schedule new polls.
+- `npm test` passed **17**, failed **0**, and skipped **0**. `npm run
+  typecheck` and `npm run build -- --webpack` passed. The isolated production
+  build used installed dependencies and no auth, database or model settings.
+  Next.js prerendered `/` and `/demo` and server-rendered both dashboard
+  routes on demand. `git diff --check` passed.
+- Edge verification used two temporary loopback builds. The unmodified
+  production build verified no-store and anonymous guards at both private
+  routes, plus both public demo choices with zero protected, external or
+  mutation browser requests. The second copy replaced the session adapter
+  solely for the test and used a mocked FastAPI service. It exercised
+  Operator history and direct run denial, paging, empty and error states,
+  full and receipt-only detail, stale evidence, abstention, pending-to-full
+  refresh, blocked reconciliation, the six-poll ceiling (accelerated
+  browser timers), timeout without resubmission, confirmed start navigation,
+  access revocation and sign-in recovery. On both workspace routes at 320,
+  390, 768 and 1440 CSS px, no horizontal overflow was observed. Keyboard
+  checks covered the skip link, visible form and disclosure focus, and
+  keyboard opening of an evidence disclosure. No screen-reader session was
+  run in this batch.
+- M4C.2 changed 14 frontend paths and this handover. Branch `upgrade/v2`
+  remained at `9dae1cb`; the combined worktree has 27 paths, with the
+  existing M4C.1 changes preserved. No dependency changes, live V2-dev
+  verification, real data writes, model calls or Git staging occurred.
+  Temporary browser/build artifacts are under the ignored `.next` directory.
+- M4C.3 requires owner visual acceptance and separate live-integration
+  authorization. Verify real Better Auth cookie/JWT/JWKS, Operator and
+  Supervisor read scope and revocation across Next.js and FastAPI, with
+  isolated synthetic records and a deterministic workflow runtime. Verify
+  accessible status announcements with a screen reader and reconfirm the
+  M2/M3 integration boundaries before sign-off. Supervisor decisions stay
+  in M4D.
+
+### M4C.2P workspace usability and accessibility polish
+
+- History emphasizes the existing UTC start time and persisted status, with
+  the full UUID shown as a secondary run reference. Link names include the
+  same date and status as the row and the full run reference. Ordering and
+  cursor pagination are unchanged. The mobile shortcut uses a native link
+  to the focusable history heading and keeps the existing layout order.
+- Workspace and sign-in footers retain “Application-level decisions.”
+  The public replay remains explicitly synthetic, and the work-order
+  safety copy remains visible. A synthetic fixture banner is added only
+  by the isolated visual capture harness. It is absent from product code.
+- `npm test` passed **18**, failed **0**, skipped **0**. The new history
+  regression covers every persisted status label, the UTC date and unique
+  run references. `npm run typecheck` and `npm run build -- --webpack`
+  passed, with public `/demo` static and protected dashboard routes dynamic.
+- Loopback Edge verified accessible link names in the browser accessibility
+  tree. At 320 and 390 px, keyboard activation focused the history heading
+  and the next Tab reached the refresh control with visible focus. The
+  layouts had no horizontal overflow. Edge also verified unchanged paging,
+  no-store anonymous guards, the workspace and detail footer, and both
+  public replay choices with zero protected, external or write requests.
+  No screen reader or live V2-dev integration was run.
+- Three dashboard PNGs at 1440, 320 and 390 px and a review gallery are
+  in the ignored `.next/m4c2p-visual-review` directory. All three PNGs
+  were verified non-empty. Full references wrap on small screens without
+  clipping. The captures use only synthetic test data.
+- Eight files changed in this batch, including this handover. No backend,
+  auth contract, database, dependency, Docker or Git index changes occurred.
+  M4C.3 awaits owner acceptance and separate integration authorization.
+
+### M4C.3A authenticated integration preflight and test plan
+
+- Docker Desktop Linux Engine `29.6.1` reported the existing healthy
+  `maintenance-copilot-v2-test-postgres-1` on project
+  `maintenance-copilot-v2-test`, network `maintenance-copilot-v2-test_default`
+  and volume `maintenance-copilot-v2-test_pgdata`. The only container on that
+  network was the test PostgreSQL service. Host mapping is `127.0.0.1:15432`
+  to PostgreSQL `5432`. Read-only SQL confirmed database
+  `maintenance_copilot_v2_test`, role `maintenance_v2_test`, Alembic revision
+  `3ef9a24c861b`, pgvector `0.8.7`, and Better Auth and checkpoint table
+  inventories. No other database client was visible at the time of inspection.
+  These are the approved V2-test resources, separate from the V2-dev and
+  original deployments. No other environment was connected to or inspected.
+- The existing test database contains one owned, active-status legacy run
+  with no PostgreSQL checkpoint binding. The PostgreSQL readiness predicate
+  would reject it. No service was started to test readiness. Do not change
+  the historical record or disable the readiness check. Better Auth sign-in
+  can also update shared counters or expire old ones. Use a fresh disposable
+  sibling database on the verified V2-test server so all such writes are
+  attributable and cleanup has one bounded target.
+- Proposed future target is `maintenance_copilot_v2_m4c3` on the same
+  loopback server, owned by `maintenance_v2_test`. Read-only catalog checks
+  confirmed that name was absent and the role can create it. Before writes,
+  repeat the resource checks, verify the authenticated host connection with
+  `BEGIN READ ONLY; SELECT current_database(), current_user, current_setting('transaction_read_only'); ROLLBACK;`,
+  and match the cluster system identifier to the container. Verify that the
+  new name is still absent. Create it from `template0`, with no copy of any
+  existing records. Record the new database OID and an installation-specific
+  UUID marker using `COMMENT ON DATABASE`. Check host, port, role, database,
+  cluster, OID and marker before schema setup, provisioning, fixture writes
+  and cleanup. Existing auth and checkpoint setup scripts allow only the older
+  database name and must retain that guard. A separate ignored harness must
+  apply the same setup primitives behind the exact new target and marker.
+
+**Proposed commands after owner approval.** These were not executed. Use a
+private environment, load the test password securely from `.env.v2-test`,
+and pass secrets via process environment only. Run from an ignored scratch
+copy without local `.env` files and with installed dependencies. Use
+`AUTH_DATABASE_URL` and `DATABASE_URL` for the fresh target only. Set
+`BETTER_AUTH_URL` and `AUTH_ISSUER` to `http://127.0.0.1:13144`,
+`AUTH_JWKS_URL` to `http://127.0.0.1:13144/api/auth/jwks`,
+`MAINTENANCE_API_ORIGIN` to `http://127.0.0.1:18044`, and `AUTH_AUDIENCE`
+to `maintenance-copilot-api`. Both proposed IPv4 ports had no listener and
+were outside excluded ranges during preflight. Recheck before binding.
+
+```powershell
+# From the verified V2-test maintenance connection, before setting the child DSNs
+# CREATE DATABASE maintenance_copilot_v2_m4c3 OWNER maintenance_v2_test TEMPLATE template0;
+# COMMENT ON DATABASE maintenance_copilot_v2_m4c3 IS 'm4c3-disposable:<fresh-run-uuid>';
+# Stamp and verify the new database marker, then target only the fresh database.
+& $python -m alembic -c $alembicConfig upgrade 3ef9a24c861b
+# Guarded scratch bootstrap uses createAuth() / Better Auth runMigrations(),
+# then connect_checkpoint() / checkpoint_saver().setup() and synthetic invites.
+npm run build -- --webpack
+node .\node_modules\next\dist\bin\next start --hostname 127.0.0.1 --port 13144
+& $python -m uvicorn m4c3_fixture_api:app --app-dir $scratch --host 127.0.0.1 --port 18044 --lifespan off
+```
+
+`$python` is the existing V2 virtual environment interpreter and
+`$alembicConfig` points to the existing config with the migration directory
+resolved inside the scratch copy. `m4c3_fixture_api` is a proposed scratch
+module, not an existing entry point. Use `create_app(runtime_factory=...)`
+and a tool-free deterministic `StateGraph` with `PostgresAgentGraph` and
+the existing M3 fixture patterns. Preserve all Better Auth, proxy and
+FastAPI authentication and authorization. Keep the reconciliation scheduler
+off for the stable receipt test. Verify `/health` and `/ready` normally.
+Use no provider credentials, tools, embeddings or external network access.
+
+- Browser cases use real synthetic invited Operator, peer Operator and
+  Supervisor accounts. Check valid session and verified role; scoped list
+  and direct cross-owner 404; Supervisor owned single-organisation reads;
+  anonymous and revoked sessions denied; inactive principal 403; sign-out
+  followed by reload and Back; no private views or browser access tokens.
+  Seed 21 eligible runs, equal-timestamp ties, expired and ownerless rows
+  plus a peer run. Assert paging bounds/order, retention and safe cursor
+  reuse. Exercise a real authorized deterministic start, full detail and
+  read-only receipt from an M3 queued synthetic decision. No Supervisor
+  decision UI is involved. For the ambiguous start, drop the browser's
+  single proxy response after the server returns `201`, confirm one SQL
+  run was created, then verify unknown state and no automatic resubmission.
+  Cold-load and complete the public replay with private upstream blocked.
+- Edge and Windows Narrator binaries are present. Use CDP for request counts,
+  accessible names, focus and no-store assertions. Perform a separate actual
+  Narrator/keyboard walkthrough for labels, disclosures, history link names,
+  mobile jump focus, progress, outcome-unknown announcements and sign-out.
+  Record only observed spoken behavior. If audio access is unavailable,
+  leave the assistive-technology gate pending for owner verification.
+- All migrations, keys, counters, sessions, account changes, runs, approvals,
+  resume jobs and checkpoints belong to the fresh database. Stop only the
+  two temporary application processes. After evidence capture, verify the
+  exact marker, OID and zero remaining sessions, then drop **only** the new
+  database from the approved maintenance connection with `DROP DATABASE
+  maintenance_copilot_v2_m4c3;`, without `FORCE`, if the owner authorizes
+  disposal. If verification or drop fails, retain the isolated database
+  and report. Remove only the test process environment,
+  ephemeral browser profile and secret material per the approved cleanup.
+  The existing database, test volume and legacy run stay untouched.
+- This preflight ran read-only Docker/SQL and local checks only. No harness
+  was written, no app was started, and no schema, test data or credentials
+  were created. Integration, database creation, migration, fixture writes
+  and destructive disposal require explicit owner authorization.
+
+### M4C.3B guarded live authentication verification
+
+- **12 passed, 0 failed, 0 skipped** in the final integration run. The
+  unmodified Next.js production build used real Better Auth on
+  `127.0.0.1:13144`. Its protected proxy and server-side identity loader
+  reached FastAPI at `127.0.0.1:18044` with server-issued JWTs. Verified
+  the HttpOnly session, Ed25519 JWKS, backend-verified Operator/Supervisor
+  role, anonymous denial, inactive principal denial despite a real Better
+  Auth session, and sign-out. A replay of the revoked cookie was rejected,
+  and browser history did not restore private evidence after sign-out.
+- Verified Operator-only history, Supervisor single-organisation scope,
+  cross-owner/ownerless/expired 404 responses, malformed paging rejection,
+  stable timestamp ties across pages, full evidence detail, and a read-only
+  approval receipt with recorded decision plus pending reconciliation. A
+  real `201` response was dropped in Edge after commit. The UI reported
+  an unknown outcome, refreshed history and issued no additional POST.
+  SQL verified one run for each of the two start requests, two durable
+  PostgreSQL checkpoint threads and zero logged model calls for those runs.
+  The public replay completed while FastAPI was stopped and made no
+  protected, external or write requests.
+- The harness used a deterministic PostgresSaver graph with no tools or
+  model client. App runtimes restricted network connections to loopback,
+  provider configuration was absent, and no model downloads or external
+  inference occurred. The temporary FastAPI invocation used lifespan off
+  to keep the synthetic receipt pending. `/health` and `/ready` both
+  passed. Session, JWT and FastAPI authorization code took their normal paths.
+- Immediately before creation, the harness verified the Docker project,
+  network, volume, published port, role and server identity over both the
+  container socket and host TCP. It created only
+  `maintenance_copilot_v2_m4c3` from `template0` and applied Alembic
+  `3ef9a24c861b`, Better Auth and LangGraph schemas there. All accounts,
+  sessions, business records and checkpoints were synthetic. The first
+  setup attempt stopped on invalid scratch fixture fields. The second
+  stopped on a replay click sent before hydration. Both harness issues
+  were corrected without product changes. The harness verified each
+  database marker and OID (`32769`, `33456`, `34143`), stopped only its own
+  services, checked zero sessions, and verified absence after the exact
+  drop without `FORCE`. Final independent read-only SQL confirmed scratch
+  absence and preserved V2-test revision and legacy-run count. Both app
+  ports were closed and temporary Edge profiles were removed.
+- Automated Edge accessibility passed for history accessible names, visible
+  mobile focus, native shortcut target focus and keyboard opening of an
+  evidence disclosure. No horizontal overflow at 390 px. **Manual Windows
+  Narrator verification is pending.** No spoken output was assessed.
+- Regression results: frontend `npm test` **18 passed, 0 failed, 0 skipped**;
+  TypeScript and `npm run build -- --webpack` passed. Initial isolated npm
+  test preparation lacked the replay fixtures, so the complete Node suite
+  was rerun from the repository frontend. Targeted offline Python API and
+  authorization regression **75 passed, 0 failed, 12 PostgreSQL-only skipped**.
+  Ruff lint and format checks passed (221 Python files), and `git diff
+  --check` passed. The separate live suite used only the newly approved
+  scratch target. No test writes went to the pre-existing V2-test database.
+- Only `HANDOVER.md` changed in the tracked worktree during this batch.
+  The reusable scratch harness, final result JSONL and credential-free
+  identity records are excluded under `.next/m4c3-live`. No production code,
+  dependencies, migrations, Docker resources or Git index changed. No
+  application defect was observed. Remaining gates are manual assistive-
+  technology verification and owner sign-off. M4D was not started.
+
+### M4C final-audit workspace context isolation fix
+
+- Before the fix, the actual history updater blindly appended a page to its
+  previous rows. Three offline reproductions against the saved M4C.3B
+  source retained a previous-account row after a same-role switch, a role
+  downgrade returning an empty page, or a delayed response.
+- Next.js now derives an opaque comparison marker from the verified Better
+  Auth account and session and backend-verified role/capability. It returns
+  no session IDs, account IDs, access tokens or secrets. The no-store
+  context check requires a real authenticated session. The proxy requires
+  matching context for workspace requests. Its internal expected-role
+  header can only narrow a request. FastAPI checks it against the principal
+  resolved for that same operation, so a role change between Next.js's
+  identity read and the protected API call cannot broaden a result. The
+  existing approval token and MFA paths are unchanged. Standard API JWT
+  signing duplication in the workspace loader and proxy remains maintenance
+  debt and was left in place.
+- The workspace hides on focus loss and rechecks before revealing, handles
+  same-origin sign-in/sign-out notifications, and verifies the current
+  context again before applying responses. A mismatch aborts scoped requests
+  and discards all mounted history, cursors, errors, pending state and run
+  detail before reloading. Auth denial clears the view. Transient errors
+  can retain stale data only after successful verification of the same
+  context. Out-of-band changes in an idle tab are detected at the next
+  refocus or protected request. The app does not receive push role changes.
+- After the fix, `npm test` passed **24**, including six focused state
+  regressions. TypeScript and production build passed. Targeted offline
+  API authorization and history checks passed **31**, with **2** opt-in
+  PostgreSQL cases skipped. Ruff lint, formatting and Git diff checks passed.
+  The isolated Edge harness exercised the actual Next.js routes and UI with
+  synthetic accounts: same-role switch, Supervisor downgrade on refocus,
+  late Load older response, unchanged same-account pagination and stale
+  refresh, revoked session, cross-tab sign-out, and prior-detail clearing.
+  It also verified the anonymous context denial and public replay isolation.
+- The M4 plan now reflects the implemented workspace and accepted prior
+  M4C.3B live run. This fix used offline and synthetic verification only.
+  No database, live identity or provider was used. **Manual Windows Narrator
+  verification is PENDING.** Final owner review is required before commit.

@@ -146,6 +146,8 @@ def test_invalid_tokens_never_open_a_database_session(protected_api, claims) -> 
 def test_missing_and_forged_tokens_cannot_reach_any_protected_service(protected_api) -> None:
     client, token, runtime, _, db_requests = protected_api
     for path in (
+        "/auth/me",
+        "/agent/runs",
         "/agent/runs/own",
         "/assets/P-101/last-service",
         "/assets/P-101/latest-temperature",
@@ -156,6 +158,59 @@ def test_missing_and_forged_tokens_cannot_reach_any_protected_service(protected_
             == 401
         )
     db_requests.assert_not_called()
+    runtime.assert_not_called()
+
+
+def test_workspace_identity_uses_current_local_role_and_activation(protected_api) -> None:
+    client, token, runtime, engine, _ = protected_api
+    headers = token(role="supervisor")
+    assert client.get("/agent/runs", headers=headers).json() == {"items": [], "next_cursor": None}
+    response = client.get("/auth/me", headers=headers)
+    assert response.status_code == 200
+    assert response.json() == {"role": "operator", "can_start_investigation": True}
+    assert response.headers["cache-control"] == "no-store"
+    with Session(engine) as db:
+        db.get(Principal, "op").role = "supervisor"
+        db.commit()
+    assert client.get("/auth/me", headers=headers).json() == {
+        "role": "supervisor",
+        "can_start_investigation": True,
+    }
+    with Session(engine) as db:
+        db.get(Principal, "op").active = False
+        db.commit()
+    approval = token(sub="supervisor", purpose="approval", run_id="own")
+    for path in ("/auth/me", "/agent/runs"):
+        response = client.get(path, headers=headers)
+        assert response.status_code == 403
+        assert response.headers["cache-control"] == "no-store"
+        assert client.get(path, headers=approval).status_code == 401
+    runtime.assert_not_called()
+
+
+def test_workspace_expected_role_only_narrows_verified_api_access(protected_api) -> None:
+    client, token, runtime, engine, _ = protected_api
+    headers = {**token(), "X-Workspace-Expected-Role": "supervisor"}
+    for method, path in (
+        ("GET", "/agent/runs"),
+        ("GET", "/agent/runs/own"),
+        ("POST", "/agent/investigations"),
+    ):
+        response = client.request(method, path, headers=headers, json={"user_query": "Check pump"})
+        assert response.status_code == 409
+        assert response.headers["X-Workspace-Context-Changed"] == "1"
+        assert response.headers["Cache-Control"] == "no-store"
+    with Session(engine) as db:
+        db.get(Principal, "op").role = "supervisor"
+        db.commit()
+    assert client.get("/agent/runs", headers=headers).status_code == 200
+    assert (
+        client.get(
+            "/agent/runs", headers={**token(), "X-Workspace-Expected-Role": "operator"}
+        ).status_code
+        == 409
+    )
+    assert client.get("/agent/runs", headers=token()).status_code == 200
     runtime.assert_not_called()
 
 

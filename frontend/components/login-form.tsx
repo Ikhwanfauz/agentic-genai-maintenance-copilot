@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { loginResult, type LoginAction } from "../lib/login-flow";
+import { openWorkspaceSessionChannel } from "../lib/workspace-scope";
 
 export function LoginForm({ account, unavailable }: {
   account: { authenticatorEnabled: boolean } | null;
@@ -45,6 +46,9 @@ export function LoginForm({ account, unavailable }: {
       if (result.kind === "enroll") setKey(result.key);
       if (result.kind === "refresh") {
         setKey("");
+        const channel = openWorkspaceSessionChannel();
+        channel?.postMessage("session-updated");
+        channel?.close();
         window.location.replace("/login");
       }
     } catch {
@@ -58,10 +62,11 @@ export function LoginForm({ account, unavailable }: {
   return <section className="panel login-card" aria-busy={Boolean(busy)} aria-labelledby="login-title">
     <p className="eyebrow">Invite-only access</p>
     <h1 id="login-title">{account ? "You’re signed in" : verify ? "Verify your sign-in" : "Sign in"}</h1>
-    {account ? <p className="muted">Your session is active. The investigation workspace is planned for the next phase.</p>
+    {account ? <p className="muted">Your session is active.</p>
       : <p className="muted">{verify ? "Enter the current code from your authenticator." : "Use the account provided by your maintainer."}</p>}
     {message && <p className="form-message" role="alert">{message}</p>}
     {busy && <p className="muted mt-3 text-sm" role="status">{busy === "sign-out" ? "Signing out…" : "Checking your request…"}</p>}
+    {account && !enrolling && <a href="/dashboard" className="button primary mt-4">Open workspace</a>}
 
     <noscript><p className="muted">Enable JavaScript to use sign-in and account security controls.</p></noscript>
     {!account && !challenge && <form method="post" action="/login" onSubmit={event => submit(event, "sign-in/email")}>

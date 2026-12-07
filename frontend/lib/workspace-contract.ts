@@ -1,0 +1,144 @@
+const runIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const statuses = ["running", "waiting_for_approval", "completed", "failed", "abstained"] as const;
+type RunStatus = typeof statuses[number];
+export type Identity = { role: "operator" | "supervisor"; canStart: boolean };
+export type HistoryRun = { id: string; status: RunStatus | "unknown"; started: string; completed: string | null };
+export type HistoryPage = { items: HistoryRun[]; nextCursor: string | null };
+type Evidence = { type: string; reference: string; summary: string; citation: string };
+type Diagnosis = { asset: string | null; outcome: "diagnosis" | "insufficient_evidence" | "out_of_scope";
+  summary: string; confidence: "low" | "medium" | "high"; rationale: string; causes: string[];
+  evidence: Evidence[]; limits: string[]; abstention: string | null };
+type Proposal = { number: string; title: string; description: string; priority: string };
+type Decision = { number: string; outcome: "approved" | "rejected"; reason: string; at: string };
+export type FullRun = Omit<HistoryRun, "status"> & { kind: "run"; status: RunStatus; diagnosis: Diagnosis | null;
+  proposal: Proposal | null; decision: Decision | null; sync: "completed" | null };
+export type Receipt = { kind: "receipt"; id: string; decision: Decision; sync: "pending" | "blocked" };
+export type RunDetail = FullRun | Receipt;
+
+export function validRunId(value: string): boolean {
+  return runIdPattern.test(value);
+}
+
+function invalid(): never {
+  throw new Error("Invalid workspace response.");
+}
+
+function record(value: unknown): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return invalid();
+  return value as Record<string, unknown>;
+}
+
+function text(value: unknown, max: number): string {
+  return typeof value === "string" && value.trim() && value.length <= max ? value : invalid();
+}
+
+function choice<T extends string>(value: unknown, values: readonly T[]): T {
+  return values.find(item => item === value) ?? invalid();
+}
+
+function optional<T>(value: unknown, read: (input: unknown) => T): T | null {
+  return value == null ? null : read(value);
+}
+
+function list<T>(value: unknown, max: number, read: (input: unknown) => T): T[] {
+  return Array.isArray(value) && value.length <= max ? value.map(read) : invalid();
+}
+
+function timestamp(value: unknown): string {
+  const date = text(value, 40);
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(date) &&
+    Number.isFinite(Date.parse(date)) ? date : invalid();
+}
+
+function identifier(value: unknown): string {
+  return typeof value === "string" && validRunId(value) ? value : invalid();
+}
+
+export function readIdentity(value: unknown): Identity {
+  const data = record(value);
+  if (typeof data.can_start_investigation !== "boolean") return invalid();
+  return { role: choice(data.role, ["operator", "supervisor"]), canStart: data.can_start_investigation };
+}
+
+function dates(data: Record<string, unknown>) {
+  return { started: timestamp(data.started_at), completed: optional(data.completed_at, timestamp) };
+}
+
+export function readHistory(value: unknown): HistoryPage {
+  const data = record(value);
+  const nextCursor = data.next_cursor === null ? null : text(data.next_cursor, 256);
+  if (nextCursor !== null && !/^[A-Za-z0-9_-]+$/.test(nextCursor)) return invalid();
+  return { nextCursor, items: list(data.items, 50, (item): HistoryRun => {
+    const row = record(item);
+    return { id: identifier(row.run_id), status: choice(row.status, [...statuses, "unknown"]), ...dates(row) };
+  }) };
+}
+
+function readDiagnosis(value: unknown): Diagnosis {
+  const data = record(value);
+  return {
+    asset: optional(data.asset_code, raw => text(raw, 20)),
+    outcome: choice(data.outcome, ["diagnosis", "insufficient_evidence", "out_of_scope"]),
+    summary: text(data.summary, 2000), confidence: choice(data.confidence, ["low", "medium", "high"]),
+    rationale: text(data.confidence_rationale, 1000), causes: list(data.likely_causes, 5, raw => text(raw, 500)),
+    limits: list(data.safety_notes, 10, raw => text(raw, 500)),
+    abstention: optional(data.abstention_reason, raw => text(raw, 1000)),
+    evidence: list(data.evidence, 20, raw => {
+      const item = record(raw);
+      return { type: choice(item.source_type, ["asset_details", "maintenance_history", "sensor_analysis", "engineering_document"]),
+        reference: text(item.source_id, 200), summary: text(item.summary, 1000), citation: text(item.citation, 500) };
+    }),
+  };
+}
+
+function readProposal(value: unknown): Proposal {
+  const data = record(value);
+  return { number: text(data.work_order_number, 30), title: text(data.title, 200),
+    description: text(data.description, 4000), priority: text(data.priority, 30) };
+}
+
+function readDecision(value: unknown): Decision {
+  const data = record(value);
+  return { number: text(data.work_order_number, 30), outcome: choice(data.decision, ["approved", "rejected"]),
+    reason: text(data.decision_reason, 2000), at: timestamp(data.decided_at) };
+}
+
+export function readRun(value: unknown, expected?: string): RunDetail {
+  const data = record(value);
+  const id = identifier(data.run_id);
+  if (expected !== undefined && id !== expected) return invalid();
+  if (!Object.hasOwn(data, "status")) {
+    return { kind: "receipt", id, sync: choice(data.approval_sync, ["pending", "blocked"]),
+      decision: readDecision(data.approval_decision) };
+  }
+  return { kind: "run", id, status: choice(data.status, statuses), ...dates(data),
+    diagnosis: optional(data.diagnosis, readDiagnosis), proposal: optional(data.work_order_proposal, readProposal),
+    decision: optional(data.approval_decision, readDecision),
+    sync: optional(data.approval_sync, raw => choice(raw, ["completed"])),
+  };
+}
+
+export function startPayload(question: string, assetCode: string) {
+  const user_query = question.trim().replace(/\s+/g, " ");
+  const asset_code = assetCode.trim().toUpperCase();
+  if (!user_query || [...user_query].length > 4000) return { error: "Enter a maintenance question (up to 4,000 characters)." } as const;
+  if (asset_code && (asset_code.length > 20 || !/^[A-Z][A-Z0-9]*-\d{3}$/.test(asset_code))) {
+    return { error: "Use an asset code such as P-101, or leave the field blank." } as const;
+  }
+  return { body: { user_query, ...(asset_code ? { asset_code } : {}) } } as const;
+}
+
+export function startFailure(status: number) {
+  if (status === 401 || status === 403) return "access";
+  if (status === 400 || status === 422) return "validation";
+  return "unknown";
+}
+
+export const pollDelays = [2000, 4000, 8000, 12000, 16000, 18000] as const;
+export const pollBudget = 60_000;
+
+export function shouldPoll(detail: RunDetail | null, error: number | null, lastKnownRunning: boolean) {
+  if (error === 401 || error === 403 || error === 404) return false;
+  if (detail?.kind === "receipt") return detail.sync === "pending";
+  return detail?.status === "running" || (error === 409 && lastKnownRunning);
+}

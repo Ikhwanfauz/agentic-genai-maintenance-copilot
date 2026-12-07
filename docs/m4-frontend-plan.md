@@ -142,5 +142,151 @@ batch added Tailwind CSS and its PostCSS integration at 4.3.0 with no
 browser or UI dependency installation. [Official Tailwind integration](https://tailwindcss.com/docs/installation/framework-guides/nextjs)
 
 See the [M4B handover](../HANDOVER.md#m4b-public-landing-guided-replay-and-login)
-for browser and offline verification results. M4B awaits owner acceptance.
-The proposed M4C identity and history reads have no implementation approval.
+for browser and offline verification results. The owner accepted M4B and
+M4B.1. Commit `9dae1cb` passed CI per the owner. M4C implemented the
+backend contract, Operator workspace and accessibility polish. M4C.3B
+completed live integration against a disposable scratch database. The
+commit remains subject to final security review and owner sign-off.
+
+## M4C contract and Operator workspace
+
+### Verified pre-implementation baseline
+
+- At the M4B baseline, FastAPI had no identity or history read. `require_principal`
+  requires an `api`-purpose JWT with verified EdDSA signature, issuer,
+  audience and time claims, then loads the active Operator or Supervisor
+  by issuer and subject. Run access uses the current role, a non-null
+  owner and the configured `started_at` retention cutoff (30 days by
+  default). Operators are restricted to their own runs. Supervisors see
+  eligible owned runs in the single-organisation scope. Missing, expired,
+  ownerless and out-of-scope run lookups return the same 404.
+- `agent_runs` has the fields needed to project history directly. Its
+  primary key is the run ID, and M2 indexed `owner_id`. It stores checkpoint
+  backend, timestamps, status and private workflow fields. It has no
+  persisted asset-code column. An owned run from a different checkpoint
+  backend can pass the ownership check and then return 409 on detail.
+- Next.js checks the Better Auth session before signing a server-only
+  JWT. Browser POST requests require the exact configured Origin. The
+  allowlist already covers investigation start, UUID run detail, run
+  approval and two asset reads at baseline. M4C added the exact history
+  GET and forwards only its approved query parameters. Approval keeps its
+  run-bound MFA proof and separate token purpose. FastAPI now covers
+  `/agent/`, `/assets/` and `/auth/` with no-store responses.
+
+### Implemented API contracts
+
+| Route | Contract |
+| --- | --- |
+| **New** `GET /auth/me` | `200 { "role": "operator" \| "supervisor", "can_start_investigation": true }` for both currently permitted active roles. Use `require_principal`. No IDs, email, display name, MFA metadata, sessions or tokens. The capability is a UI hint. Keep this read server-side for workspace entry. |
+| **New** `GET /agent/runs?limit=20&cursor=…` | `200 { "items": [{ "run_id", "status", "started_at", "completed_at" }], "next_cursor": string \| null }`. Timestamps are UTC ISO 8601 and `completed_at` can be null. Status is `running`, `waiting_for_approval`, `completed`, `failed` or `abstained`. A newer persisted value maps to `unknown`. Return an empty array for an eligible account with no matching rows. Exclude query text, asset guesses, owner/thread IDs, evidence, approval bodies, diagnostics and model metadata. Status reflects the persisted SQL row and can lag detail. |
+| **Existing** `POST /agent/investigations` | Synchronous `201 AgentRunResponse`. Send `{user_query, asset_code?}`. The query contains 1–4000 characters after whitespace normalization. Optional asset code is uppercased and matches `^[A-Z][A-Z0-9]*-\d{3}$` with length 5–20. The backend defaults `max_iterations` to 6 and accepts 1–10. Leave it at the default in the UI. The server generates run/thread IDs and sets the owner. |
+| **Existing** `GET /agent/runs/{run_id}` | `200 AgentRunResponse` or `200 ApprovalReceipt` in PostgreSQL mode. A full run has `status` and timestamps, nullable diagnosis/proposal/interrupt/decision, and optional `approval_sync: completed`. A receipt has `run_id`, `approval_sync: pending \| blocked` and a recorded decision, without `status`, diagnosis or evidence. Validate each shape at the boundary. The current detail route can return 409 on checkpoint conflicts. Approval POST 202/200/409 semantics stay in M4D. |
+
+Use one shared eligibility predicate for role, owner and rolling retention.
+For V2 PostgreSQL history also filter on `checkpoint_backend = 'postgres'`
+so the list only offers links for the supported runtime. Leave existing
+detail authorization and compatibility checks in place. Read only projected
+SQL columns, ordered by `started_at DESC, id DESC`. Default to 20, permit
+1–50, and fetch one extra row to determine whether another page exists.
+Reject invalid, repeated or unsupported parameters with the existing safe
+422 shape. Use a versioned base64url cursor of at most 256 characters
+containing the final returned row's UTC timestamp at database precision
+and canonical run UUID.
+Treat it as untrusted position data. Validate its shape and types and bind
+both values as SQL parameters in the descending keyset predicate. Do not
+look up the cursor row or inherit any permissions from it. Recheck current
+role and retention on every page, even for a copied cursor. Newer rows
+appear on refresh. Rows may age out during paging. Check representative
+PostgreSQL query plans before proposing any index or migration.
+
+### Workspace flow and client boundaries
+
+- `/dashboard` verifies the session and backend identity on the server,
+  shows the verified role, recent history and an explicit new investigation
+  form. The first page uses a fresh server-side read. Load more uses one
+  exact GET history entry on the existing proxy and forwards only validated
+  `limit` and `cursor`. Keep the workspace and protected data private and
+  no-store at the page, proxy and API layers. Use server-only token signing
+  through the existing Better Auth configuration. Preserve the public
+  landing and replay's static independence.
+- `/dashboard/runs/[runId]` opens by server-generated UUID. Put current
+  status, diagnosis or abstention, evidence citations, confidence rationale
+  and limitations first. Render citations and model text as text, with
+  source type and reference. Display the proposal and decision as read-only
+  state. Never infer work execution from a receipt. Use narrow UI view
+  models and runtime checks against the existing wire schemas. Omit thread
+  and internal actor IDs, raw diagnostic payloads and absent evidence from
+  the view. A receipt-only reload explains that evidence is temporarily
+  unavailable. Preserve evidence previously loaded for the same run and
+  session during a transient refresh, clearly marked stale, and replace the
+  decision state with the authoritative receipt.
+- During start, show indeterminate progress and disable repeat submission.
+  A timeout, disconnect or ambiguous server error can follow a committed
+  run. Show “Submission outcome unknown” and let the user refresh recent
+  history. Never pick a run automatically, infer uniqueness from timestamps,
+  or resend the POST. A server error may also precede run creation. Even an
+  empty refreshed list does not establish that a retry is safe.
+- Use one cancellable GET at a time for known running runs and pending
+  reconciliation. Proposed foreground delays are 2, 4, 8, 12, 16 and 18
+  seconds, with an overall one-minute budget including requests. Pause
+  when hidden. Stop on navigation, terminal outcomes, blocked receipts or
+  loss of access. Waiting for a human decision can use manual refresh.
+  An early checkpoint 409 for a known running row can use the same bounded
+  budget. No graph resume or mutation from polling. After the budget,
+  show a refresh action and the last permitted state.
+- An expired session returns to sign-in. A 403 clears private state and
+  shows access denied. A 404 clears the affected detail and shows a single
+  unavailable state. Use generic validation/upstream messages and offer
+  manual retry for safe reads. Clear private UI on sign-out, account or
+  role change, and revalidate on navigation or restored history. Keep
+  questions and evidence out of URLs, persistent browser storage and logs.
+
+### Implementation batches and owner gates
+
+1. **Backend contract.** Add the two guarded GET routes and typed response
+   schemas. Test verified identity, invalid and approval-purpose tokens,
+   immediate deactivation and role changes, ownership, Supervisor scope,
+   ownerless/expired/mismatched-backend rows, cursor tampering and reuse,
+   timestamp ties, new rows between pages, page bounds, response field
+   minimization and no-store on success and denial. Assert the two new
+   reads never access the graph, checkpoints or model.
+2. **Frontend workspace.** Add the private routes, shared server-only
+   session/signing path, exact proxy entry, typed decoders and evidence-first
+   views using existing components and design tokens. Test the full-run
+   and receipt shapes, malformed results, empty/history states, start
+   validation, lost responses without resubmission, bounded polling and
+   privacy after sign-out or revoked access. Preserve M4B login form
+   safeguards and the existing proxy Origin and MFA contracts.
+3. **Integration and review.** Exercise both roles with deterministic
+   runs and isolated fixtures. Run FastAPI authorization tests, targeted
+   isolated PostgreSQL paging and M2/M3 regression tests, Ruff, frontend
+   tests, typecheck and production build. Verify responsive keyboard use,
+   focus, cold public replay and authenticated navigation with existing
+   Edge tooling. Intercept calls or use an isolated fake graph for starts.
+   No live provider, V2-dev write, package installation or migration is
+   part of this plan.
+
+The owner approved the two GET contracts, PostgreSQL-compatible history,
+Supervisor read access, and history-based recovery after an unknown start
+outcome. The existing proxy now adds only the exact history GET and its two
+paging parameters. The identity route serves the server-side loader.
+M4C.2 implemented bounded refresh, typed history and detail, and explicit
+unknown submission handling. M4C.2P added descriptive history link names
+and the mobile history shortcut. Start idempotency and asynchronous jobs
+remain outside M4C. Approval UI remains M4D.
+
+The workspace owns private state per verified session, account and role.
+Next.js derives an opaque, non-authenticating marker from the Better Auth
+session and FastAPI role. The private context check, focus revalidation
+and same-origin sign-in/sign-out notification prevent sharing retained state
+between contexts. Workspace requests also require FastAPI's role on the
+same authorization check to match the verified role. Stale results may
+appear only after the browser has reverified the same context. Standard
+API JWT signing remains duplicated in the server loader and existing proxy
+as maintenance debt. The approval token path stays unchanged.
+
+The owner accepted the [12 M4C.3B live checks](../HANDOVER.md#m4c3b-guarded-live-authentication-verification),
+including genuine Better Auth/JWKS, cross-owner denial, pagination, a
+recorded-but-pending receipt, and no repeat POST after a lost response.
+The scratch database was disposed of after identity checks. Manual Windows
+Narrator verification remains **PENDING**.

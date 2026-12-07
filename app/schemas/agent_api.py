@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import Literal, Self
 
 from pydantic import (
+    AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
@@ -109,6 +110,18 @@ class ApprovalReceipt(AgentApiModel):
     run_id: str
     approval_sync: Literal["pending", "completed", "blocked"]
     approval_decision: WorkOrderApprovalDecisionOutput
+
+
+class RunHistoryItem(AgentApiModel):
+    run_id: str
+    status: AgentRunStatus | Literal["unknown"]
+    started_at: AwareDatetime
+    completed_at: AwareDatetime | None
+
+
+class RunHistoryPage(AgentApiModel):
+    items: list[RunHistoryItem]
+    next_cursor: str | None
 
 
 class AgentRunResponse(AgentApiModel):

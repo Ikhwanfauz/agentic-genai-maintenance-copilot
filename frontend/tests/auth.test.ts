@@ -5,7 +5,7 @@ import test from "node:test";
 import { base32 } from "@better-auth/utils/base32";
 import { createOTP } from "@better-auth/utils/otp";
 import { createMaintenanceAuth } from "../lib/auth.ts";
-import { allowedAuthRoute, apiTarget, authReply, sameOriginWrite } from "../lib/auth-boundary.ts";
+import { allowedAuthRoute, apiTarget, authReply, historyQuery, sameOriginWrite } from "../lib/auth-boundary.ts";
 
 const origin = "https://m2.example.invalid";
 const audience = "maintenance-copilot-api";
@@ -42,6 +42,18 @@ test("private proxy fixes routes and requires the exact origin for browser write
   assert.equal(sameOriginWrite(new Request(origin), origin), false);
   assert.equal(sameOriginWrite(new Request(origin, { headers: { Origin: "https://other.invalid" } }), origin), false);
   assert.equal(sameOriginWrite(new Request(origin, { headers: { Origin: origin } }), origin), true);
+});
+
+test("only the exact history GET can forward the two bounded paging parameters", () => {
+  assert.deepEqual(apiTarget(["agent", "runs"], "GET"), { path: "/agent/runs" });
+  assert.equal(apiTarget(["agent", "runs"], "POST"), undefined);
+  assert.equal(apiTarget(["agent", "runs", "extra"], "GET"), undefined);
+  assert.equal(apiTarget(["auth", "me"], "GET"), undefined);
+  assert.equal(historyQuery(new URLSearchParams())?.toString(), "");
+  assert.equal(historyQuery(new URLSearchParams("limit=50&cursor=YWI-"))?.toString(), "limit=50&cursor=YWI-");
+  for (const query of ["owner=peer", "limit=0", "limit=51", "limit=1&limit=2", "cursor=", "cursor=a%2Bb", "cursor=a&cursor=b", `cursor=${"a".repeat(257)}`]) {
+    assert.equal(historyQuery(new URLSearchParams(query)), undefined);
+  }
 });
 
 test("Better Auth performs real invite provisioning, secure session and TOTP checks offline", async () => {

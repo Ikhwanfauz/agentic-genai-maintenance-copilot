@@ -4,6 +4,7 @@ from fastapi import (
     APIRouter,
     Depends,
     HTTPException,
+    Query,
     Request,
     Response,
     status,
@@ -12,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.api.auth import require_owned_run, require_principal, require_supervisor
 from app.api.dependencies import get_agent_graph
+from app.api.run_history import MAX_CURSOR_LENGTH, decode_history_cursor, list_recent_runs
 from app.core.config import get_settings
 from app.core.privacy import WORKFLOW_FAILURE, redact_text
 from app.db.session import get_db
@@ -23,6 +25,7 @@ from app.schemas.agent_api import (
     ApprovalDecisionRequest,
     ApprovalReceipt,
     InvestigationRequest,
+    RunHistoryPage,
 )
 from app.services.agent_workflows import (
     decide_agent_run_approval,
@@ -144,6 +147,24 @@ def start_investigation(
         return _safe_response(result)
     except AgentWorkflowServiceError as error:
         _raise_http_error(error)
+
+
+@router.get("/runs", summary="List recent authorized PostgreSQL investigation runs")
+def read_recent_runs(
+    request: Request,
+    principal: CurrentPrincipal,
+    database_session: DatabaseSession,
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    cursor: Annotated[str | None, Query(max_length=MAX_CURSOR_LENGTH)] = None,
+) -> RunHistoryPage:
+    names = [name for name, _ in request.query_params.multi_items()]
+    if len(names) != len(set(names)) or set(names) - {"limit", "cursor"}:
+        raise HTTPException(422, "Invalid request.")
+    try:
+        after = decode_history_cursor(cursor) if cursor is not None else None
+    except ValueError:
+        raise HTTPException(422, "Invalid request.") from None
+    return list_recent_runs(database_session, principal, limit, after)
 
 
 @router.get(

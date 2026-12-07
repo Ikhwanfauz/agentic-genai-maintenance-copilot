@@ -65,6 +65,9 @@ export function apiTarget(parts: string[], method: string): { path: string; appr
   if (method === "POST" && group === "agent" && action === "investigations" && parts.length === 2) {
     return { path: "/agent/investigations" };
   }
+  if (method === "GET" && group === "agent" && action === "runs" && parts.length === 2) {
+    return { path: "/agent/runs" };
+  }
   if (group === "agent" && action === "runs" && id && uuid.test(id)) {
     if (method === "GET" && parts.length === 3) return { path: `/agent/runs/${id}` };
     if (method === "POST" && parts.length === 4 && tail === "approval") {
@@ -76,4 +79,20 @@ export function apiTarget(parts: string[], method: string): { path: string; appr
       ["last-service", "latest-temperature"].includes(id ?? "")) {
     return { path: `/assets/${action}/${id}` };
   }
+}
+
+export function historyQuery(params: URLSearchParams): URLSearchParams | undefined {
+  const forwarded = new URLSearchParams();
+  for (const [name, value] of params) {
+    if (forwarded.has(name)) return;
+    if (name === "limit") {
+      if (!/^(?:[1-9]|[1-4][0-9]|50)$/.test(value)) return;
+    } else if (name === "cursor") {
+      if (!/^[A-Za-z0-9_-]{1,256}$/.test(value)) return;
+    } else {
+      return;
+    }
+    forwarded.set(name, value);
+  }
+  return forwarded;
 }

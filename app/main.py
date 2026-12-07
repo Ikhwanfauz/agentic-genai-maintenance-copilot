@@ -20,6 +20,7 @@ from app.agent.runtime import (
     AgentRuntime,
     open_agent_runtime,
 )
+from app.api.auth import router as auth_router
 from app.api.dependencies import get_application_graph
 from app.api.maintenance_lookup import router as maintenance_lookup_router
 from app.api.routes.agent import router as agent_router
@@ -127,11 +128,12 @@ def create_app(
             response = JSONResponse(
                 {"detail": "The request could not be completed."}, status_code=500
             )
-        if request.url.path.startswith(("/agent/", "/assets/")):
+        if request.url.path.startswith(("/agent/", "/assets/", "/auth/")):
             response.headers["Cache-Control"] = "no-store"
         return response
 
     application.include_router(health_router)
+    application.include_router(auth_router)
     application.include_router(agent_router)
     application.include_router(maintenance_lookup_router)
 
