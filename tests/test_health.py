@@ -70,8 +70,9 @@ def test_checkpoint_probe_does_not_create_state(tmp_path) -> None:
 @pytest.mark.parametrize(
     ("schema_present", "revisions", "expected"),
     [
-        (True, ["8f40bd68f3e2"], True),
-        (True, ["3ef9a24c861b"], False),
+        (True, ["2ad6f90ce481"], True),
+        (True, ["b34d4e6cf271"], False),
+        (True, ["8f40bd68f3e2"], False),
         (True, ["old"], False),
         (False, [], False),
     ],
@@ -93,6 +94,15 @@ def test_postgres_probe_requires_tables_and_current_migrations(
 
     assert create_probe_engine.call_args.kwargs["connect_args"]["connect_timeout"] == 2
     tables = connection.scalar.call_args.args[1]["tables"]
-    assert {"assets", "approvals", "rag_chunks", "alembic_version"} <= set(tables)
+    assert {
+        "assets",
+        "approvals",
+        "rag_chunks",
+        "model_call_attempts",
+        "alembic_version",
+        "inference_budget_state",
+        "inference_budget_days",
+        "inference_budget_reservations",
+    } <= set(tables)
     assert connection.scalars.call_count == int(schema_present)
     probe_engine.dispose.assert_called_once()

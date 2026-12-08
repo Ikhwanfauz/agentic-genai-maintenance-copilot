@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from threading import Lock
 
+import httpx
 from langchain_core.runnables import Runnable, RunnableLambda
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
@@ -21,9 +22,11 @@ from app.agent.tool_binding import bind_investigation_tools
 from app.core.config import Settings, get_settings
 from app.db.session import SessionLocal
 from app.llm.provider import create_chat_model
+from app.llm.usage import capture_response
 from app.rag.embeddings import SentenceTransformerEmbeddingProvider
 from app.rag.vector_store import SQLVectorStore
 from app.services.agent_workflows import AgentGraph
+from app.services.guarded_inference import GuardedInference
 
 DatabaseSessionFactory = Callable[[], Session]
 
@@ -38,6 +41,7 @@ def open_agent_runtime(
     settings: Settings | None = None,
     *,
     session_factory: DatabaseSessionFactory = SessionLocal,
+    fixture_transport: httpx.MockTransport | None = None,
 ) -> Iterator[AgentRuntime]:
     resolved_settings = settings or get_settings()
     vector_engine = create_engine(
@@ -45,6 +49,8 @@ def open_agent_runtime(
         pool_pre_ping=True,
     )
 
+    guard = GuardedInference(resolved_settings, session_factory, fixture_transport)
+    model_client: httpx.Client | None = None
     try:
         vector_client = SQLVectorStore(vector_engine)
         embedding_provider = SentenceTransformerEmbeddingProvider(
@@ -63,14 +69,28 @@ def open_agent_runtime(
         models: tuple[Runnable, Runnable] | None = None
 
         def inference_models() -> tuple[Runnable, Runnable]:
-            nonlocal models
+            nonlocal model_client, models
             with model_lock:
                 if models is None:
-                    raw_model = create_chat_model(resolved_settings)
-                    models = (
-                        bind_investigation_tools(raw_model, tools),
-                        bind_diagnosis_output(raw_model),
+                    approved = guard.approved()
+                    client = httpx.Client(
+                        transport=guard,
+                        follow_redirects=False,
+                        trust_env=False,
+                        event_hooks={"response": [capture_response]},
                     )
+                    try:
+                        raw_model = create_chat_model(
+                            resolved_settings, http_client=client, guarded=approved
+                        )
+                        models = (
+                            bind_investigation_tools(raw_model, tools),
+                            bind_diagnosis_output(raw_model),
+                        )
+                    except BaseException:
+                        client.close()
+                        raise
+                    model_client = client
                 return models
 
         proposal_node = create_propose_work_order_node(session_factory)
@@ -87,6 +107,7 @@ def open_agent_runtime(
                 proposal_node=proposal_node,
                 checkpointer=checkpointer,
                 observability_session_factory=session_factory,
+                model_invoker=guard.invoke,
             )
 
         if resolved_settings.langgraph_checkpoint_backend == "postgres":
@@ -104,4 +125,8 @@ def open_agent_runtime(
             ) as checkpointer:
                 yield AgentRuntime(graph=compile_graph(checkpointer))
     finally:
-        vector_engine.dispose()
+        try:
+            if model_client is not None:
+                model_client.close()
+        finally:
+            vector_engine.dispose()

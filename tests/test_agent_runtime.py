@@ -1,7 +1,8 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from unittest.mock import Mock
+from types import SimpleNamespace
+from unittest.mock import ANY, Mock
 
 import pytest
 from langchain_core.runnables import RunnableLambda
@@ -10,6 +11,8 @@ from app.agent.runtime import open_agent_runtime
 from app.core.config import Settings
 from app.llm.exceptions import LLMConfigurationError
 from app.llm.provider import create_chat_model
+from app.services.guarded_inference import GuardedInference
+from app.services.inference_budget import BudgetUnavailable
 
 
 @pytest.fixture
@@ -83,11 +86,13 @@ def runtime_dependencies(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     }
 
 
-def test_open_agent_runtime_composes_shared_dependencies(runtime_dependencies) -> None:
+def test_open_agent_runtime_composes_shared_dependencies(runtime_dependencies, monkeypatch) -> None:
     dependencies = runtime_dependencies
     settings = dependencies["settings"]
     factories = dependencies["factories"]
     session_factory = Mock()
+    approval = (object(), object())
+    monkeypatch.setattr(GuardedInference, "approved", lambda _: approval)
 
     with open_agent_runtime(
         settings,
@@ -122,7 +127,9 @@ def test_open_agent_runtime_composes_shared_dependencies(runtime_dependencies) -
     assert tool_dependencies.embedding_provider is dependencies["embedding_provider"]
     assert tool_dependencies.engineering_docs_collection == "runtime_engineering_docs"
 
-    factories["create_chat_model"].assert_called_once_with(settings)
+    factories["create_chat_model"].assert_called_once_with(
+        settings, http_client=ANY, guarded=approval
+    )
     factories["bind_investigation_tools"].assert_called_once_with(
         dependencies["raw_model"],
         dependencies["tools"],
@@ -157,12 +164,21 @@ def test_open_agent_runtime_closes_checkpoint_on_build_failure(
 
 def test_missing_model_credentials_fail_only_when_inference_is_invoked(
     runtime_dependencies,
+    monkeypatch,
 ) -> None:
     dependencies = runtime_dependencies
     factories = dependencies["factories"]
     factories["create_chat_model"].side_effect = create_chat_model
     settings = dependencies["settings"].model_copy(
         update={"llm_provider": "openai", "openai_api_key": None}
+    )
+    monkeypatch.setattr(
+        GuardedInference,
+        "approved",
+        lambda _: (
+            SimpleNamespace(output_token_cap=30, inference_deadline_seconds=60),
+            SimpleNamespace(tier="default"),
+        ),
     )
 
     with open_agent_runtime(settings, session_factory=Mock()) as runtime:
@@ -176,3 +192,12 @@ def test_missing_model_credentials_fail_only_when_inference_is_invoked(
 
     dependencies["engine"].dispose.assert_called_once_with()
     assert dependencies["checkpoint_state"]["closed"] is True
+
+
+def test_unapproved_runtime_leaves_model_client_uninitialized(runtime_dependencies) -> None:
+    factories = runtime_dependencies["factories"]
+    with open_agent_runtime(runtime_dependencies["settings"], session_factory=Mock()):
+        inference = factories["build_agent_graph"].call_args.args[0]
+        with pytest.raises(BudgetUnavailable, match="Explicit guarded inference approval"):
+            inference.invoke(["synthetic"])
+    factories["create_chat_model"].assert_not_called()

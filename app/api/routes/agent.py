@@ -28,6 +28,7 @@ from app.schemas.agent_api import (
     RunHistoryPage,
     UnavailableApproval,
 )
+from app.schemas.model_usage import COUNTER_VERSION
 from app.services.agent_workflows import (
     decide_agent_run_approval,
     get_agent_run,
@@ -148,6 +149,7 @@ def start_investigation(
             else None,
             model_provider=settings.llm_provider,
             model_name=model_name,
+            usage_accounting_version=COUNTER_VERSION,
         )
         return _safe_response(result)
     except AgentWorkflowServiceError as error:

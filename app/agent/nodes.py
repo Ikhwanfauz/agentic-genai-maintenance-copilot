@@ -5,12 +5,14 @@ from langchain_core.runnables import Runnable
 
 from app.agent.prompts import MAINTENANCE_COPILOT_SYSTEM_PROMPT
 from app.agent.state import AgentRoute, AgentState, AgentStatus
+from app.services.model_usage import ModelInvoker
 
 
 def create_call_model_node(
     model: Runnable,
     *,
     require_structured_diagnosis: bool = False,
+    model_invoker: ModelInvoker | None = None,
 ) -> Callable[[AgentState], dict[str, object]]:
     def call_model(state: AgentState) -> dict[str, object]:
         if state["iteration_count"] >= state["max_iterations"]:
@@ -21,11 +23,11 @@ def create_call_model_node(
                 "error": "The agent reached its maximum iteration limit.",
             }
 
-        response = model.invoke(
-            [
-                SystemMessage(content=MAINTENANCE_COPILOT_SYSTEM_PROMPT),
-                *state["messages"],
-            ]
+        messages = [SystemMessage(content=MAINTENANCE_COPILOT_SYSTEM_PROMPT), *state["messages"]]
+        response = (
+            model_invoker(state["run_id"], "investigation", model, messages)
+            if model_invoker is not None
+            else model.invoke(messages)
         )
         next_iteration_count = state["iteration_count"] + 1
         tool_calls = getattr(response, "tool_calls", [])

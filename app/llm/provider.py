@@ -1,9 +1,12 @@
+import httpx
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 
 from app.core.config import Settings, get_settings
 from app.llm.exceptions import LLMConfigurationError
+from app.schemas.inference_budget import GuardedInferenceProfile
+from app.schemas.model_usage import PriceProfile
 
 
 def _require_secret(secret: SecretStr | None, environment_variable: str) -> str:
@@ -33,8 +36,36 @@ def _build_azure_v1_base_url(endpoint: str) -> str:
     return f"{normalized_endpoint}/openai/v1/"
 
 
-def create_chat_model(settings: Settings | None = None) -> BaseChatModel:
+def create_chat_model(
+    settings: Settings | None = None,
+    *,
+    http_client: httpx.Client | None = None,
+    guarded: tuple[GuardedInferenceProfile, PriceProfile] | None = None,
+) -> BaseChatModel:
     resolved_settings = settings or get_settings()
+    options = {"http_client": http_client} if http_client is not None else {}
+    timeout = resolved_settings.llm_timeout_seconds
+    if guarded is not None:
+        if http_client is None:
+            raise LLMConfigurationError("Guarded inference requires a guarded HTTP client.")
+        profile, price = guarded
+        timeout = min(timeout, profile.inference_deadline_seconds)
+
+        def reject_async(_request: httpx.Request) -> httpx.Response:
+            raise LLMConfigurationError("Asynchronous guarded inference is not enabled.")
+
+        options.update(
+            http_async_client=httpx.AsyncClient(
+                transport=httpx.MockTransport(reject_async),
+                follow_redirects=False,
+                trust_env=False,
+            ),
+            max_tokens=profile.output_token_cap,
+            service_tier=price.tier,
+            use_responses_api=False,
+            streaming=False,
+        )
+    max_retries = 0 if guarded is not None else resolved_settings.llm_max_retries
 
     if resolved_settings.llm_provider == "openai":
         api_key = _require_secret(
@@ -46,8 +77,10 @@ def create_chat_model(settings: Settings | None = None) -> BaseChatModel:
             model=resolved_settings.llm_model,
             api_key=api_key,
             reasoning_effort=resolved_settings.llm_reasoning_effort,
-            timeout=resolved_settings.llm_timeout_seconds,
-            max_retries=resolved_settings.llm_max_retries,
+            timeout=timeout,
+            max_retries=max_retries,
+            **({"base_url": "https://api.openai.com/v1/"} if guarded is not None else {}),
+            **options,
         )
 
     api_key = _require_secret(
@@ -68,6 +101,7 @@ def create_chat_model(settings: Settings | None = None) -> BaseChatModel:
         base_url=_build_azure_v1_base_url(endpoint),
         api_key=api_key,
         reasoning_effort=resolved_settings.llm_reasoning_effort,
-        timeout=resolved_settings.llm_timeout_seconds,
-        max_retries=resolved_settings.llm_max_retries,
+        timeout=timeout,
+        max_retries=max_retries,
+        **options,
     )

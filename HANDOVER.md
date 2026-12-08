@@ -1,8 +1,8 @@
 # V2 Handover — Current State and Session Protocol
 
-**Last handover update:** 2026-12-07 (Asia/Kuala_Lumpur)
+**Last handover update:** 2026-12-08 (Asia/Kuala_Lumpur)
 
-**Phase:** M1–M4C complete. The owner accepted M4D.1, M4D.2A and M4D.2B. M4D.3 guarded live verification passed and awaits final owner review. Manual Windows Narrator and hosted replay-key operations remain pending.
+**Phase:** M1–M4D complete with owner-confirmed green M4D CI. The owner accepted M5.1 and M5.2A. M5.2B guarded inference passed isolated verification and awaits owner review. M5.3 and live budget admission remain gated. Manual Windows Narrator and hosted replay-key operations remain pending.
 
 ## 1. Fast orientation
 
@@ -2197,3 +2197,153 @@ Use no provider credentials, tools, embeddings or external network access.
   matrix. Ready for final owner review. Manual Narrator and hosted
   replay-key rotation and bounded-cleanup checks remain separate release
   gates. M5 was not started.
+
+### M5 usage accounting and budget planning
+
+- Planning baseline `upgrade/v2` at `51c3be6`, with a clean starting
+  worktree and owner-confirmed green M4D CI. See the
+  [M5 plan](docs/m5-usage-budget-plan.md) for the invocation audit,
+  proposed PostgreSQL accounting and reservations, API projections,
+  acceptance tests and owner decisions.
+- The current node observer collapses missing usage to zero, cannot see
+  underlying SDK retries, and loses structured-synthesis metadata. The
+  proposed M5 batches put accounting and budget admission at the same
+  provider request boundary. The M3 worker's deterministic approval
+  reconciliation stays outside that boundary.
+- Owner decisions remain on billable model profiles and rates, numeric
+  quotas and windows, unresolved charges and how they carry across windows,
+  additive storage and the workspace usage projection. M5 implementation,
+  migrations, live model calls and deployments remain unapproved. Only
+  planning documentation changed.
+
+### M5.1 verified model-call accounting
+
+- On `upgrade/v2` at `51c3be6`, additive revision `b34d4e6cf271` adds a
+  run accounting-version marker and a PostgreSQL model-call ledger keyed
+  by run and durable LangGraph task. Existing usage values and unversioned
+  runs are preserved. A committed start prevents a previously attempted
+  task from dispatching after checkpoint recovery. Settlement and legacy
+  count increments share one conditional SQL transaction.
+- Both inference paths capture allowlisted provider metadata through
+  HTTPX before adapter normalization or structured parsing. SDK retries
+  remain configured as before. The ledger distinguishes one logical call
+  from its observed outgoing SDK requests and retains unknown usage on
+  ambiguous attempts. Observed zero, partial and missing usage have
+  distinct evidence. An SDK request observation does not establish what
+  the provider billed. Estimated USD uses `Decimal` and `NUMERIC(24,12)`
+  only with a dated, exact match. OpenAI and Azure transport paths were
+  verified with fake HTTP transports. Real rate profiles remain unverified
+  and none are preloaded. See the [M5 plan](docs/m5-usage-budget-plan.md).
+- Offline focused regression **99 passed, 0 failed, 12 skipped**.
+  The two guarded M5 PostgreSQL tests passed separately. Ruff lint and
+  formatting (231 Python files) and `git diff --check` passed. No live
+  provider calls were used.
+- Isolated Docker project `maintenance-copilot-v2-test` and role
+  `maintenance_v2_test` at `127.0.0.1:15432` were reverified before writes.
+  Scratch `maintenance_copilot_v2_m5_4a6f9d23` (OID `40092`) migrated from
+  `8f40bd68f3e2` to `b34d4e6cf271`. A legacy fixture retained its exact
+  values. Two PostgreSQL tests proved duplicate/concurrent accounting and
+  persistent checkpoint reopen without redispatch. Downgrade with retained
+  ledger rows was refused. Identity-checked disposal verified the scratch
+  was absent and the existing V2-test database remained at `3ef9a24c861b`.
+  The local harness and identity evidence are Git-ignored in `.next/m5-usage`.
+- M5.2 needs approved provider profiles and ceilings, an atomic reservation
+  policy for unresolved charges, and a retry policy at the request boundary.
+  M5.2, M5.3, V2-dev migration and any paid call remain unapproved. No new
+  endpoints or approval worker changes were added. No deployment or Git
+  staging occurred.
+
+### M5.2 budget contract finalization
+
+- The owner accepted M5.1. The [M5.2 contract](docs/m5-usage-budget-plan.md#m52--budget-enforcement-contract-for-owner-review)
+  specifies atomic per-run and shared UTC daily admission, a one-use
+  dispatch authorization, idempotent settlement, and prior-day holds
+  carried into new daily allowance. USD 0.25/run and USD 1.00/day are
+  illustrative synthetic policies only. No live rates or ceilings were
+  configured.
+- Offline mock-transport probes verified one wire attempt for the
+  zero-retry settings of both provider clients and the expected output
+  cap field in Chat Completions and Responses payloads. No provider,
+  Docker or database was contacted. No application source or migration
+  under review was changed by this planning batch.
+- Owner decisions remain on verified model/tier pricing, real ceilings and
+  request limits, scope and opening exposure, and reconciliation
+  authority. Approve the additive schema and isolated tests before M5.2
+  implementation. M5.3 and live deployment remain outside this batch.
+
+### M5.2A atomic budget reservation foundation
+
+- Revision `2ad6f90ce481` follows `b34d4e6cf271` on `upgrade/v2` at
+  `51c3be6`. It adds the shared state, UTC daily accounting and per-task
+  reservation tables without creating any live or default budget. The
+  internal budget service uses exact USD amounts, bounded PostgreSQL
+  transactions, a consistent lock order and a one-use dispatch transition.
+  The opening-day balance must be explicitly provisioned with an evidence
+  reference. This batch changes no inference, API, approval, Docker or
+  frontend code. All existing M5.1 work is preserved.
+- Unsent reservations can be cancelled only when expired or from a past
+  UTC day and are atomically marked unsent in the linked M5.1 attempt.
+  Authorized or unresolved amounts survive timeout, restart and rollover.
+  A matching rated result can settle once, and a known overage is fully
+  retained and pauses further admission. Verified maintainer resolution
+  is internal and idempotent, with a unique audit ID, actor and opaque
+  evidence and reason references. No time-based write-off or automatic
+  scope provisioning is included.
+- Guarded PostgreSQL verification on `maintenance-copilot-v2-test` at
+  `127.0.0.1:15432`, role `maintenance_v2_test`, used fresh scratch
+  `maintenance_copilot_v2_m5b_48cf2a71` (OID `40727`). M5.1-to-M5.2A
+  migration passed, preserved a legacy fixture, left budget state empty,
+  and retained numeric scale 12. **Two PostgreSQL tests passed**, covering
+  separate-process contention on the shared ceiling, reservations at
+  limits, hold carryover and restart, evidence replay, overage pause, lock
+  timeout and linked ledger settlement. A downgrade containing budget
+  data was refused. Exact identity-checked cleanup verified the database
+  was absent and base V2-test stayed at `3ef9a24c861b`. The guard and
+  credential-free cleanup evidence are Git-ignored under `.next/m5-budget`.
+- Offline regressions **78 passed, 0 failed, 12 PostgreSQL-only skips**.
+  Two skips passed separately on the M5.2A scratch target. Ruff, migration
+  lineage and `git diff --check` passed. No live provider calls, Docker
+  resource changes, V2-dev migrations or Git staging occurred.
+- M5.2B remains gated on verified tariffs, approved ceilings and token
+  bounds, explicit opening exposure and authorization for reconciliation.
+  Bind reservations to the checked outbound payload, disable transparent
+  retries and redirects, and integrate durable M5.1/budget result handling
+  across crash boundaries before any live admission. See the
+  [M5 plan](docs/m5-usage-budget-plan.md#m52a-implementation-and-verified-scope).
+
+### M5.2B guarded inference integration
+
+- On `upgrade/v2` at `51c3be6`, both model bindings dispatch through a
+  guarded final synchronous Chat Completions transport. Only explicit
+  test configuration with an injected `httpx.MockTransport` can send.
+  The guard validates the configured exact tariff and deployment, final
+  URL/model/tier, body-size and output cap, then reserves and commits one
+  dispatch authorization. The worst-case charge uses the approved input
+  token ceiling and output cap. No live pricing or ceilings were added,
+  and this batch has no migration.
+- Zero SDK retries, disabled redirects and a blocked async transport
+  were verified by mock. M5.1 usage settlement and the M5.2A budget
+  consequence commit together. Missing usage keeps the full exposure
+  unresolved. A settlement failure leaves the committed hold and task
+  identity, so checkpoint reopening cannot resend. Verified bounds/model
+  mismatches pause admission. Invalid inference settings still allow M3
+  committed approval reconciliation without initializing an SDK.
+- Final offline suite **122 passed, 0 failed, 21 PostgreSQL-only skips**.
+  Nine skips passed in the final scratch suite, which ran **32 passed**
+  including mock-only checks. The remaining guarded M5.2A and shared-target
+  M3 cases stayed skipped in the offline suite. Ruff and Git checks passed.
+- The final V2-test scratch target was `maintenance_copilot_v2_m5b_6ac20e91`
+  (OID `42729`), role `maintenance_v2_test` at `127.0.0.1:15432`. The
+  existing `2ad6f90ce481` migration was verified there and the budget
+  migration still refused a destructive downgrade. Earlier runs used
+  `maintenance_copilot_v2_m5b_92f0c64a` (OID `41373`) and
+  `maintenance_copilot_v2_m5b_d1f8ac73` (OID `42051`). All three databases
+  were verified absent after identity-checked disposal. The base V2-test
+  revision remained `3ef9a24c861b`; V2-dev and original resources were
+  untouched. Harness and credential-free cleanup evidence are ignored
+  under `.next/m5-guarded`.
+- M5.3 is technically ready for separate owner authorization using scoped
+  synthetic data. Before any live inference, approve an exact deployment
+  and tariff, provider token bounds, real ceilings and opening exposure,
+  and the maintainer reconciliation procedure. No external model calls,
+  deployment, approval API changes or Git staging occurred.

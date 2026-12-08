@@ -31,6 +31,7 @@ from app.agent.tool_observability import (
 from app.models.enums import AgentStepType
 from app.schemas.diagnosis import InvestigationOutcome
 from app.schemas.investigation import GroundingDecision
+from app.services.model_usage import ModelInvoker
 
 AgentNode = Callable[[AgentState], dict[str, object]]
 WorkOrderProposalNode = AgentNode
@@ -175,6 +176,7 @@ def build_agent_graph(
     proposal_node: WorkOrderProposalNode | None = None,
     checkpointer: BaseCheckpointSaver | Literal[True] | None = None,
     observability_session_factory: ObservabilitySessionFactory | None = None,
+    model_invoker: ModelInvoker | None = None,
 ):
 
     if proposal_node is not None and diagnosis_model is None:
@@ -204,18 +206,19 @@ def build_agent_graph(
     )
     model_usage_observer = (
         create_model_usage_observer(observability_session_factory)
-        if observability_session_factory is not None
+        if observability_session_factory is not None and model_invoker is None
         else None
     )
     failed_model_usage_observer = (
         create_failed_model_usage_observer(observability_session_factory)
-        if observability_session_factory is not None
+        if observability_session_factory is not None and model_invoker is None
         else None
     )
     call_model_node = _observe_node(
         create_call_model_node(
             model,
             require_structured_diagnosis=diagnosis_model is not None,
+            model_invoker=model_invoker,
         ),
         observability_session_factory,
         step_type=AgentStepType.TOOL_SELECTION,
@@ -274,11 +277,11 @@ def build_agent_graph(
                 observability_session_factory,
                 count_without_message=True,
             )
-            if observability_session_factory is not None
+            if observability_session_factory is not None and model_invoker is None
             else None
         )
         synthesis_node = _observe_node(
-            create_synthesize_diagnosis_node(diagnosis_model),
+            create_synthesize_diagnosis_node(diagnosis_model, model_invoker=model_invoker),
             observability_session_factory,
             step_type=AgentStepType.EVIDENCE_SYNTHESIS,
             summary="Synthesized and validated a grounded diagnosis.",

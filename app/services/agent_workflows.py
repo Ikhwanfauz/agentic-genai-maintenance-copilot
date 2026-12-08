@@ -239,6 +239,7 @@ def start_agent_investigation(
     run_id_factory: RunIdFactory = generate_run_id,
     model_provider: str | None = None,
     model_name: str | None = None,
+    usage_accounting_version: int | None = None,
 ) -> AgentRunResponse:
     run_id = run_id_factory().strip()
 
@@ -260,6 +261,7 @@ def start_agent_investigation(
         status=AgentRunStatus.RUNNING,
         model_provider=model_provider,
         model_name=model_name,
+        usage_accounting_version=usage_accounting_version,
         started_at=started_at,
     )
     _commit_run(
