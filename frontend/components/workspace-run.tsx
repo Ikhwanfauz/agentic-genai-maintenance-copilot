@@ -3,13 +3,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ApprovalIntent } from "../lib/workspace-approval";
 import { approvalOffer, approvalRecovery, approvalReply } from "../lib/workspace-approval-ui";
-import { pollBudget, pollDelays, readRun, shouldPoll, type FullRun, type RunDetail } from "../lib/workspace-contract";
+import { pollBudget, pollDelays, readRunDetail, shouldPoll, type FullRun, type RunDetail } from "../lib/workspace-contract";
 import { runLabels } from "../lib/workspace-presentation";
 import { useWorkspaceClient } from "./workspace-boundary";
 import { WorkspaceApprovalForm } from "./workspace-approval-form";
 import { RunTime } from "./workspace-fields";
+import { WorkspaceUsage } from "./workspace-usage";
 
-type Snapshot = { current: RunDetail | null; lastFull: FullRun | null; error: number | null };
+type CaseFile = Pick<FullRun, "diagnosis" | "proposal" | "started" | "completed" | "status">;
+type Snapshot = { current: RunDetail | null; lastFull: CaseFile | null; error: number | null };
+
+function caseFile({ diagnosis, proposal, started, completed, status }: FullRun): CaseFile {
+  return { diagnosis, proposal, started, completed, status };
+}
 type ApprovalFeedback = { kind: "notice" | "changed"; message: string }
   | { kind: "checking" | "needs-check" | "retryable"; intent: ApprovalIntent; message: string };
 const sourceNames: Record<string, string> = {
@@ -22,7 +28,7 @@ export function WorkspaceRun({ id, initial, initialError, supervisor, approvalMf
 }) {
   const { request: fetchScoped, scope } = useWorkspaceClient();
   const [snapshot, setSnapshot] = useState<Snapshot>({
-    current: initial, lastFull: initial?.kind === "run" ? initial : null, error: initialError,
+    current: initial, lastFull: initial?.kind === "run" ? caseFile(initial) : null, error: initialError,
   });
   const [reading, setReading] = useState(false);
   const [windowIndex, setWindowIndex] = useState(0);
@@ -45,15 +51,15 @@ export function WorkspaceRun({ id, initial, initialError, supervisor, approvalMf
     setReading(true);
     try {
       const response = await fetchScoped(`/api/backend/agent/runs/${id}`, { signal: controller.signal }, timeout);
-      if (!response || !scope.permits(response.context)) return null;
+      if (!response || controller.signal.aborted || !scope.permits(response.context)) return null;
       if (response.status === 404) {
         setSnapshot({ current: null, lastFull: null, error: 404 });
       } else if (response.status !== 200) {
         setSnapshot(prior => ({ ...prior, error: response.status }));
       } else {
-        const current = readRun(response.body, id);
-        setSnapshot(prior => scope.permits(response.context)
-          ? { current, lastFull: current.kind === "run" ? current : prior.lastFull, error: null }
+        const current = readRunDetail(response.body, id);
+        setSnapshot(prior => !controller.signal.aborted && scope.permits(response.context)
+          ? { current, lastFull: current.kind === "run" ? caseFile(current) : prior.lastFull, error: null }
           : { current: null, lastFull: null, error: null });
         return current;
       }
@@ -119,7 +125,7 @@ export function WorkspaceRun({ id, initial, initialError, supervisor, approvalMf
       if (reply.kind === "recorded") {
         const detail = reply.detail;
         setSnapshot(prior => scope.permits(response.context)
-          ? { current: detail, lastFull: detail.kind === "run" ? detail : prior.lastFull, error: null }
+          ? { current: detail, lastFull: detail.kind === "run" ? caseFile(detail) : prior.lastFull, error: null }
           : { current: null, lastFull: null, error: null });
         setFeedback(null);
         setFocusDecision(true);
@@ -285,6 +291,7 @@ export function WorkspaceRun({ id, initial, initialError, supervisor, approvalMf
                 : !showForm && !feedback && <p className="muted mt-3">Awaiting a Supervisor decision.</p>
         )}
       </section>}
+      {error === null && <WorkspaceUsage usage={current?.usage} />}
     </div>
   </>;
 }

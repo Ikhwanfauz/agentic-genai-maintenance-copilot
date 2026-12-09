@@ -184,7 +184,11 @@ def visible_run_conditions(principal: Principal) -> tuple[ColumnElement[bool], .
     return conditions
 
 
-def require_owned_run(database: Session, run_id: str, principal: Principal) -> None:
-    statement = select(AgentRun.id).where(AgentRun.id == run_id, *visible_run_conditions(principal))
-    if database.scalar(statement) is None:
+def require_owned_run(database: Session, run_id: str, principal: Principal) -> str:
+    statement = select(AgentRun.owner_id).where(
+        AgentRun.id == run_id, *visible_run_conditions(principal)
+    )
+    owner_id = database.scalar(statement)
+    if owner_id is None:
         raise HTTPException(404, "Investigation not found.")
+    return owner_id

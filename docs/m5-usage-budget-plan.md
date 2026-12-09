@@ -1,10 +1,11 @@
 # M5 usage accounting and budget plan
 
-Planning baseline `51c3be6` on `upgrade/v2`, 2026-12-08. The owner accepted
-M5.1 and M5.2A and approved isolated M5.2B implementation. M5.2B awaits
-owner review. M5.3 and any live provider enablement remain separate gates.
+Planning started from `51c3be6` on `upgrade/v2` on 2026-12-08. The owner
+accepted the isolated M5.1–M5.2B scope and M5.3C integration results. The
+final audit at `fb5acba` cleared M5.3 for owner-controlled commit and CI.
+Live provider enablement and production deployment require separate approval.
 
-## Repository findings
+## Repository findings at planning baseline
 
 | Path | Current behavior and gap |
 | --- | --- |
@@ -344,30 +345,166 @@ No live calls are needed for these tests.
   profile approval, provider input/cap verification, opening exposure,
   and deployment and reconciliation authorization are in place.
 
-## M5.3 — Scoped usage visibility
+## M5.3 — Owner-scoped usage visibility
 
-- Add a compact usage panel to the authenticated run case file and a
-  limited usage notice with optional per-run summaries on recent history.
-  Reuse the dark industrial surfaces and prioritize evidence. Display
-  recorded input/output totals, attempts and estimated USD only when
-  supported. Clearly distinguish pending, partial, unknown and zero states.
-  Avoid charts and account-wide totals inferred from the current page.
-- Add a nullable `usage` projection to the existing run-detail GET for
-  both full-run and recorded approval receipt shapes. If used on history,
-  batch SQL summaries for the authorized page IDs after applying existing
-  scope, retention and cursor rules. No new endpoint or browser token is
-  required. Keep approval POST contracts unchanged. Consider an optional
-  caller-only allowance in an existing response only if counters are
-  authoritative and the owner wants it. Never expose another account's
-  quota, shared reserve balances or provider request identifiers.
-- Before run creation, a confirmed admission rejection can return a safe,
-  typed 429 response. Keep 503 for unavailable budget state. An ambiguous
-  interruption still uses M4 history recovery and never auto-resubmits.
-  Preserve no-store, verified session/role, retention and ownership for
-  every read, including status polling and account changes. Verify 429 and
-  503 handling, safe labels/formatting, owner-only or Supervisor-scoped
-  access, pending/completed approval receipts, and public replay with the
-  backend down. No paid calls are needed. Manual Narrator remains pending.
+Planning baseline `fb5acba` on `upgrade/v2`, 2026-12-08, with a clean
+starting worktree. The owner confirmed all three CI jobs passed in run
+26 and PR #2 remains draft. M5.1, M5.2A and isolated M5.2B are complete.
+The owner approved M5.3A and the M5.3B workspace integration on
+2026-12-08. Live pricing and live spending require separate approval.
+
+### Existing routes and data
+
+- Reuse FastAPI `GET /agent/runs/{id}` and `GET /agent/runs`. Run detail
+  returns a full run or a pending/blocked approval receipt. The scoped
+  history GET returns the existing bounded SQL page without usage.
+  Reuse the no-store Next.js server and proxy reads, `WorkspaceBoundary`,
+  `readRun`/`readHistory`, the case-file panels and recent history rows.
+- Source per-run usage from `model_call_attempts` and
+  `inference_budget_reservations`, joined on both run and task ID. The
+  run accounting-version marker distinguishes tracked and legacy data.
+  Legacy run counters and the old cost float are unsuitable for public
+  totals. Current inference is mock-only and does not create real spend.
+- Some budget denials occur before any ledger or reservation row exists.
+  `AgentRun.error_type` can also be a generic SDK wrapper, so it cannot
+  establish which limit was hit. Unknown or unavailable history must
+  remain unknown. Persisted budget-denial reasons are deferred.
+
+### Wire projection and interpretation
+
+M5.3A adds an optional `usage` on eligible run-detail GETs, including
+receipt-only responses. Omit it for non-owners and when serving older
+payloads. For an authorized owner, `usage: null` means the usage read
+is unavailable. Keep the existing response shape discriminator and omit
+usage from start and approval POST responses. No new endpoint or browser
+token is needed.
+
+| Field | Wire type and meaning |
+| --- | --- |
+| `accounting_state` | `legacy`, `no_calls`, `complete`, `partial` or `unknown`. Complete requires trustworthy counts for all possibly sent calls. Partial means some usage is observed but the whole run is not accounted for. Unknown means no trustworthy counts are available. `no_calls` requires a tracked terminal run with no possibly sent attempt. |
+| `provider`, `model` | `openai`/`azure_openai` or null, and a bounded provider-reported model label or null. Return the model when each possibly sent task has one matching reported label. Use null for unknown labels, mixed labels, multi-send tasks or a reported deployment alias. |
+| `observed_model_calls` | Nonnegative integer or null. Count each logical task once when at least one outgoing request was observed. Exclude denied and proved-unsent tasks. A known count can be a lower bound when a send is uncertain. A possible send without any observed count yields null. A confirmed no-call run yields 0. This is not a count of provider-billed requests. |
+| `observed_input_tokens`, `observed_output_tokens`, `observed_total_tokens` | Nonnegative integers or null per dimension. Sum each known dimension independently. Preserve explicit provider zeros and label partial subtotals. A missing total is null rather than inferred from partially known dimensions. For `no_calls`, token fields stay null because no provider measured them. |
+| `cost_state`, `estimated_cost_usd` | `estimated`, `unpriced`, `unknown` or `not_applicable` and a decimal string or null. Show a full estimate only when every potentially sent call has trustworthy, priced usage and no unresolved charge remains. Complete but unmatched pricing is `unpriced`. If usage or exposure is uncertain, use `unknown`. No provider call is `not_applicable`. No partial USD rollup or provider billing amount. |
+| `budget.state` | `not_recorded`, `reserved`, `in_progress`, `unresolved`, `settled` or `not_sent`. Historical run state only, with unresolved and active states taking priority over fully settled rows. Never interpret a missing reservation as proof of denial or approval. |
+| `budget.held_usd`, `budget.unresolved_usd` | Decimal strings or null. Held exposure is the sum of this run's outstanding reservations. For `result_received`, use the greater of reserve and recorded charge. Unresolved exposure is the held subset for `dispatch_authorized` and `unresolved`; an authorized dispatch may be in flight or have lost its response. Never add the subset to the total or describe either as spent. Null means untracked/unavailable. Use zero only when the applicable budget history verifies no remaining hold. |
+| `budget.overage` | Boolean or null. True for a recorded reservation charge above its own reserve. Null when no applicable records support an assessment. Reveal no scope-wide pause or balance. |
+
+Use unchanged provider-derived token completeness rules. Keep an
+incomplete or possibly sent attempt from being counted as zero. Legacy
+projections leave totals and estimates null. A verified manual resolution
+may close a hold, but its amount does not turn missing provider usage
+into a full estimate. Carry exact USD as nonnegative base-10 strings
+with 12 fractional places, with no numeric/exponent coercion across
+FastAPI, Next.js or the browser. Round only for presentation. An
+accurately known zero estimate may display `$0.00`. A small positive
+amount below the display cent should say `<$0.01`.
+
+### Authorization and data isolation
+
+- Keep M4's run visibility, retention, role checks and session isolation.
+  Operators can see only their authorized owned runs. Supervisors retain
+  their current approval-related access to other authorized runs, and see
+  financial usage only on runs they personally own. Apply an explicit
+  ownership predicate to the usage query even for a Supervisor. Access
+  to another owner's case file or receipt grants no usage detail, hint,
+  per-run hold, block reason or other billing metadata.
+- Filter authorized owner rows first, then aggregate one consistent
+  SQL result set per detail projection. History enrichment is deferred.
+  Keep cursor order, approval receipt behavior and existing status codes.
+  Preserve detail/receipt usability when the optional usage read fails.
+  Expose only the public aggregates; exclude raw payloads, credentials,
+  rates, endpoints, deployment names, quota balances, task/receipt IDs,
+  provider request IDs, prompts, private evidence and maintainer data.
+- Scope every snapshot to the current verified browser context and run
+  ID. Clear usage on account/session change, downgrade, denial and
+  not-found. Approval responses without usage never restore a prior
+  amount. Use an authorized detail GET to refresh, with existing bounded
+  polling or a controlled one-time refetch. Keep no-store end to end and
+  keep public replay independent.
+
+### Workspace and allowances
+
+The compact “AI Usage & Cost” panel uses the existing case-file styling
+below the operational decision section. A responsive definition list
+separates observed counts, estimated cost and held exposure. Explicit
+labels cover legacy, zero-call, unavailable, partial, unknown and unpriced
+states. Text identifies overage and the unresolved portion of holds.
+Positive subcent amounts display as `<$0.01` and retain the exact text
+for assistive technology. Other dollar values preserve significant digits.
+
+Only the current verified detail GET drives the panel. An omitted or
+malformed projection leaves the case file and approval controls usable
+without a panel. An explicit `usage: null` gives the owner an unavailable
+state. Failed refreshes hide the panel until usage is verified again.
+Approval POST responses cannot populate the panel. A pending receipt can
+refresh usage on the existing bounded poll; completed or blocked results
+can refresh it via the existing Refresh status action. History remains
+unchanged.
+
+Defer both remaining-allowance widgets. A per-run balance is provisional
+and cannot imply another dispatch will be admitted against a shared
+ceiling. Shared daily remaining allowance would expose other accounts'
+activity and carried liabilities. It requires an explicit separate
+permission and product policy. No synthetic amount may look like usable
+live credit.
+
+### Batches and acceptance gates
+
+1. **M5.3A — API projections.** Add owner-scoped GET-only projections
+   and strict types without a migration. Verify cross-user IDs, Supervisor own vs
+   approval-only rows/receipts, retention, exact and partial/unknown usage,
+   genuine zeros, unknown calls after dispatch, no-call and legacy runs,
+   unpriced costs, unresolved and closed holds, overage, safe unavailable
+   reads, Decimal scale, and existing approval/start contracts. No write
+   or provider call on a projection read.
+2. **M5.3B — Workspace UI.** Extend the current decoders and run panel.
+   Keep history unchanged. Verify responsive
+   layouts, empty/unpriced states, small positive estimates, value
+   separation, keyboard focus and status announcements. Old or malformed
+   optional usage must leave the case file and approval flow usable.
+3. **M5.3C — Integration and accessibility.** Use synthetic fixtures and
+   separately authorized scratch infrastructure if needed. Verify the
+   real session and verified context on both GET shapes, Supervisor
+   approval with restricted usage, delayed responses after account/role
+   changes, post-approval status refresh, no cache leakage, and unchanged
+   public replay. Run scoped Python/TypeScript/browser checks. Manual
+   Narrator remains pending until actual assistive-technology verification.
+   No paid inference or live quota activation is needed.
+
+### M5.3A verification
+
+At baseline `fb5acba` on `upgrade/v2`, the offline projection and regression
+suite finished with **133 passed, 0 failed and 25 PostgreSQL-only skips**.
+The tests used synthetic JWTs and in-memory SQLite, and the new SELECT was
+compiled for the PostgreSQL dialect. No live PostgreSQL query or migration
+ran. Ruff lint and formatting passed. The owner accepted M5.3A for M5.3B.
+See [HANDOVER.md](../HANDOVER.md#m53a-authenticated-usage-api-projections)
+for the exact test set and operational limitations.
+
+### M5.3B verification
+
+The frontend suite passed **48 tests** with no failures or skips. TypeScript
+and the webpack production build passed. The synthetic Edge fixture verified
+owner and cross-owner rendering, delayed-response isolation, no-store,
+keyboard approval validation, and no overflow from 320 to 1440 px.
+M5.3C verified real authenticated sessions and isolated PostgreSQL.
+Windows Narrator remains pending. See
+[HANDOVER.md](../HANDOVER.md#m53b-authenticated-workspace-usage-panel).
+
+### M5.3C verification status
+
+After the Docker Linux Engine was restored, the guarded real PostgreSQL
+and Better Auth → Next.js → FastAPI run finished with **16 passed, 0 failed
+and 0 skipped**. It verified owner-only usage on details and receipts,
+exact USD strings and budget exposure, cross-owner Supervisor omission,
+real sign-in and session expiry, delayed responses, approve/reject, TOTP
+replay prevention and checkpoint recovery across a temporary API restart.
+The first live attempt stopped at a repeated synthetic sign-in. Both
+scratch identities were verified absent after disposal and the V2-test
+base revision remained `3ef9a24c861b`. Focused offline regression yielded
+72 passed. Manual Windows Narrator remains pending. See
+[HANDOVER.md](../HANDOVER.md#m53c-resumed-live-integration--pass).
 
 ## Remaining owner gates
 
@@ -381,6 +518,13 @@ No live calls are needed for these tests.
 3. Name the maintainer who can resolve holds or clear an overage pause,
    approve the allowed evidence and opening balance procedure, and confirm
    that separately authorised retries require fresh durable tasks.
-4. Review M5.2B isolated verification and authorize M5.3 workspace
-   projections separately. Live enablement, environment migrations and
-   retention remain separate decisions.
+4. Review the final M5 audit and approve development sign-off after all
+   three GitHub CI jobs pass for the owner’s commit. Manual Windows Narrator,
+   the optional history hint, denial reasons and remaining-allowance
+   widgets remain pending or deferred.
+5. Authorize a separately reviewed live transport and verify the actual
+   provider’s input accounting, billing categories and cap enforcement
+   under a controlled spend limit. Current mock-only evidence does not
+   establish provider billing guarantees. Before production deployment,
+   approve environment migrations, secrets and replay-key operations,
+   monitoring, rollback, retention and hosted account recovery.

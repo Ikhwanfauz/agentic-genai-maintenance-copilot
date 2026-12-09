@@ -20,6 +20,7 @@ from app.schemas.actions import (
 )
 from app.schemas.diagnosis import MaintenanceDiagnosis
 from app.schemas.hitl import WorkOrderApprovalInterrupt
+from app.schemas.run_usage import RunUsage
 
 
 class AgentApiModel(BaseModel):
@@ -212,3 +213,11 @@ class AgentRunResponse(AgentApiModel):
                 raise ValueError("The approval interrupt thread ID does not match the run.")
 
         return self
+
+
+class AgentRunDetailWithUsage(AgentRunResponse):
+    usage: RunUsage | None
+
+
+class ApprovalReceiptWithUsage(ApprovalReceipt):
+    usage: RunUsage | None

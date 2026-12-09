@@ -15,7 +15,8 @@ export type ApprovalAvailability = { state: "available"; version: number; expire
 export type FullRun = Omit<HistoryRun, "status"> & { kind: "run"; status: RunStatus; diagnosis: Diagnosis | null;
   proposal: Proposal | null; decision: Decision | null; sync: "completed" | null; approvalAvailability: ApprovalAvailability | null };
 export type Receipt = { kind: "receipt"; id: string; decision: Decision; sync: "pending" | "completed" | "blocked" };
-export type RunDetail = FullRun | Receipt;
+export type RunDetail = (FullRun | Receipt) & { usage?: RunUsage | null };
+export type RunUsage = ReturnType<typeof readRunUsage>;
 
 export function validRunId(value: string): boolean {
   return runIdPattern.test(value);
@@ -127,6 +128,53 @@ export function readRun(value: unknown, expected?: string): RunDetail {
     sync: optional(data.approval_sync, raw => choice(raw, ["completed"])),
     approvalAvailability: optional(data.approval_availability, readApprovalAvailability),
   };
+}
+
+function readCount(value: unknown) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : invalid();
+}
+
+function readAmount(value: unknown) {
+  const amount = text(value, 64);
+  return /^(?:0|[1-9][0-9]*)\.[0-9]{12}$/.test(amount) && amount === amount.trim() ? amount : invalid();
+}
+
+function readRunUsage(value: unknown) {
+  const data = record(value);
+  const budget = record(data.budget);
+  const model = optional(data.model, value => {
+    const name = text(value, 200);
+    return /^[A-Za-z0-9_.:-]+$/.test(name) && name === name.trim() ? name : invalid();
+  });
+  return {
+    accountingState: choice(data.accounting_state, ["legacy", "no_calls", "complete", "partial", "unknown"]),
+    provider: optional(data.provider, value => choice(value, ["openai", "azure_openai"])),
+    model,
+    calls: optional(data.observed_model_calls, readCount),
+    inputTokens: optional(data.observed_input_tokens, readCount),
+    outputTokens: optional(data.observed_output_tokens, readCount),
+    totalTokens: optional(data.observed_total_tokens, readCount),
+    costState: choice(data.cost_state, ["estimated", "unpriced", "unknown", "not_applicable"]),
+    estimate: optional(data.estimated_cost_usd, readAmount),
+    budget: {
+      state: choice(budget.state, ["not_recorded", "reserved", "in_progress", "unresolved", "settled", "not_sent"]),
+      held: optional(budget.held_usd, readAmount),
+      unresolved: optional(budget.unresolved_usd, readAmount),
+      overage: optional(budget.overage, value => typeof value === "boolean" ? value : invalid()),
+    },
+  };
+}
+
+export function readRunDetail(value: unknown, expected: string): RunDetail {
+  const detail = readRun(value, expected);
+  const data = record(value);
+  if (!Object.hasOwn(data, "usage")) return detail;
+  try {
+    return { ...detail, usage: data.usage === null ? null : readRunUsage(data.usage) };
+  } catch {
+    // Ignore an incompatible optional projection while preserving the authorized case file.
+    return detail;
+  }
 }
 
 export function startPayload(question: string, assetCode: string) {

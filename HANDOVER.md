@@ -1,8 +1,8 @@
 # V2 Handover — Current State and Session Protocol
 
-**Last handover update:** 2026-12-08 (Asia/Kuala_Lumpur)
+**Last handover update:** 2026-12-09 (Asia/Kuala_Lumpur)
 
-**Phase:** M1–M4D complete with owner-confirmed green M4D CI. The owner accepted M5.1 and M5.2A. M5.2B guarded inference passed isolated verification and awaits owner review. M5.3 and live budget admission remain gated. Manual Windows Narrator and hosted replay-key operations remain pending.
+**Phase:** M1–M4D, M5.1, M5.2A and isolated M5.2B complete. The owner confirmed green CI at `fb5acba` in run #26 and draft PR #2 and accepted M5.3C. The final M5 audit found no commit blocker. M5 development sign-off remains conditional on green GitHub checks for the owner’s commit and owner acceptance. Manual Windows Narrator and live provider and deployment gates remain pending.
 
 ## 1. Fast orientation
 
@@ -2347,3 +2347,249 @@ Use no provider credentials, tools, embeddings or external network access.
   and tariff, provider token bounds, real ceilings and opening exposure,
   and the maintainer reconciliation procedure. No external model calls,
   deployment, approval API changes or Git staging occurred.
+
+### M5.3A authenticated usage API projections
+
+- Implemented on `upgrade/v2` at baseline `fb5acba`. The owner confirmed
+  all three CI jobs in run #26 passed for that baseline and PR #2 remains
+  draft. The M5.3A work is uncommitted. See the
+  [M5.3 contract](docs/m5-usage-budget-plan.md#m53--owner-scoped-usage-visibility).
+- The existing detail GET adds `usage` to the owner’s full run or approval
+  receipt. A non-owner Supervisor retains normal approval access and the
+  original response shape. Usage reads are skipped on that path. The
+  single usage SELECT repeats owner and retention checks, joins both run
+  and task IDs, and reads neither shared budget state nor raw observations.
+  If the read fails, the owner gets `usage: null` and retains the case
+  file. Start, approval POST and history contracts are unchanged.
+- The projection reports observed logical calls and separate nullable
+  token subtotals. Cost estimates and held exposures use exact strings
+  with 12 fractional places. Legacy, missing metadata, absent pricing,
+  unsettled exposure and genuine zero usage stay distinct. Multi-send
+  tasks omit the model label when the projection cannot verify one model.
+  History hints, remaining allowances and denial reason codes stay out
+  of the contract. There is no migration or new dependency.
+- Final focused suite: **133 passed, 0 failed, 25 PostgreSQL-only skips**.
+  Covered real FastAPI JWT validation with a synthetic signing key and
+  in-memory SQLite. Verified owned and cross-owner views and receipts,
+  owner/session and role changes, no-store, unavailable-usage isolation,
+  Decimal serialization, composite join isolation and PostgreSQL dialect
+  compilation. The PostgreSQL SELECT was not executed against a live
+  database. Ruff lint and format checks passed for `app tests`.
+- The suite ran with `RUN_POSTGRES_TESTS=0`, an in-memory SQLite
+  `DATABASE_URL` and offline provider/model settings. The Windows
+  sandbox attempt timed out during TestClient execution. The bounded
+  command-specific outside-sandbox rerun passed. No scratch database was
+  created, so no disposal was required. No provider, Docker or live
+  database operations ran.
+
+  ```text
+  python -m pytest -q -p no:cacheprovider tests/test_m5_run_usage_api.py tests/test_m2_access.py tests/test_agent_api_routes.py tests/test_agent_api_journey.py tests/test_agent_api_schemas.py tests/test_m4c_history.py tests/test_m4d_approval_availability.py tests/test_model_usage.py tests/test_m5_postgres_usage.py tests/test_inference_budget.py tests/test_m5_budget_postgres.py tests/test_m5_guarded_inference.py tests/test_m3_postgres.py tests/test_health.py
+  python -m ruff check --no-cache app tests
+  python -m ruff format --check --no-cache app tests
+  git diff --check
+  ```
+
+- Changed `app/api/auth.py`, `app/api/routes/agent.py`,
+  `app/api/run_usage.py`, `app/schemas/agent_api.py`,
+  `app/schemas/run_usage.py`, `tests/test_m5_run_usage_api.py`, this
+  handover and the M5 plan. The owner accepted M5.3A for M5.3B. Carry
+  live PostgreSQL and real browser-context verification into M5.3C.
+  Live pricing and spending remain unapproved. Manual Narrator is pending.
+
+### M5.3B authenticated workspace usage panel
+
+- Added “AI Usage & Cost” below proposed work and decisions. The existing
+  detail GET supplies owner-only usage for full runs and receipts. The
+  latest GET snapshot is the only source of financial UI. The retained
+  case file holds evidence and proposal details only. Approval POST
+  decoding ignores usage, and a missing projection renders no panel.
+  Explicit null shows an unavailable state. Failed refreshes hide usage.
+- Preserved the no-store Next.js proxy and account/session/role boundary.
+  Rendering remains scoped to the current verified context and run ID.
+  Transient usage checks do not alter approval status or add requests.
+  Only the existing manual refresh or pending-reconciliation polling can
+  recover the projection after an approval response.
+- The display preserves observed zero, labels unknown and partial data,
+  and separates unpriced or legacy states from estimates. Amounts stay
+  strings. Subcent positives retain exact accessible text. Holds and the
+  unresolved portion are separate from the estimate, and known overage
+  has a text status. History has no usage hint or financial fields.
+- In `frontend`, `npm test` finished with **48 passed, 0 failed, 0 skipped**
+  and `npm run typecheck` passed. `npm run build -- --webpack` passed with
+  installed dependencies. Plain `npm run build` hit a Windows sandbox
+  junction error, then a Turbopack loopback worker error outside the
+  sandbox. There is no build configuration change or frontend lint script.
+- The isolated Edge browser fixture passed at 320, 390, 768 and 1440 px
+  with no horizontal overflow. Checked the accessibility-tree region name
+  and definition terms, and keyboard activation and validation focus for
+  Supervisor approval. Verified the decimal and accounting states and
+  owner receipt. Cross-owner review showed no panel or placeholder.
+  Delayed refreshes after navigation or a same-role account switch could
+  not restore usage. Cookie removal cleared the view. The protected GET
+  remained no-store and public replay made only same-origin public GETs.
+  The harness is ignored under `.next/m53b-review` and used synthetic
+  account cookies and API responses. This run did not use live Better
+  Auth, FastAPI or PostgreSQL. Manual Windows Narrator remains pending.
+- Changed `frontend/app/dashboard/runs/[runId]/page.tsx`,
+  `frontend/components/workspace-run.tsx`,
+  `frontend/components/workspace-usage.tsx`,
+  `frontend/lib/workspace-contract.ts`, `frontend/tests/workspace-usage.test.ts`,
+  this handover and the M5 plan. M5.3A’s uncommitted backend files were
+  preserved. `git diff --check` passed. No database, migration, provider or
+  V2-dev operations ran. The owner accepted M5.3B and authorized the isolated
+  M5.3C verification below.
+
+### M5.3C initial attempt — blocked before database writes
+
+- Verified the intended workspace on `upgrade/v2` at `fb5acba` and
+  preserved all uncommitted M5.3A/B work. Outside the sandbox,
+  `docker version --format '{{.Server.Os}} {{.Server.Version}}'` returned
+  that the `dockerDesktopLinuxEngine` named pipe could not be found.
+  `docker desktop status --format json` could not retrieve status. The
+  desktop backend process was absent and no listener was observed on
+  the approved loopback port. The `.env.v2-test` file is ignored and
+  present. Its contents were not inspected. Live cluster identity
+  remained unverified, so no scratch database, migrations, synthetic
+  account writes or real session processes were started. No scratch
+  cleanup was required.
+- Source review found that the authenticated GET performs the existing
+  run access check and separately requires ownership for usage. Only an
+  owner triggers the ledger projection. The reservation join requires
+  both run and task IDs. Approval POST responses cannot populate the
+  usage panel. The existing client context and no-store boundaries cover
+  all panel values. The UI preserves exact decimal strings and separates
+  estimates from holds. Live verification remains necessary.
+- Focused backend checks yielded **80 passed, 0 failed, 25 PostgreSQL-only
+  skips**. Ran `python -m pytest -q -p no:cacheprovider` on the following
+  files with `RUN_POSTGRES_TESTS=0`, in-memory SQLite and offline model
+  settings. The M3 PostgreSQL recovery checks are among the skips.
+
+  ```text
+  tests/test_m5_run_usage_api.py tests/test_m2_access.py tests/test_m4c_history.py tests/test_m4d_approval_availability.py
+  tests/test_m3_postgres.py tests/test_m5_postgres_usage.py tests/test_m5_budget_postgres.py tests/test_m5_guarded_inference.py
+  ```
+
+- `npm test` yielded **48 passed, 0 failed, 0 skipped**, including M4
+  approval, single-use proof and session isolation tests. TypeScript,
+  Ruff lint and Ruff format passed. Reused the M5.3B webpack production
+  build result for the unchanged frontend. Windows Turbopack remains
+  limited by junction creation and loopback worker permissions. No build
+  settings were edited. `git diff --check` passed.
+- Re-ran `node .next/m53b-review/usage-browser.mjs .next/m53b-review`.
+  Synthetic Edge checks passed for no overflow at 320/390/768/1440 px,
+  accessibility-tree labels, keyboard approval validation, cross-owner
+  omission, delayed responses, simulated cookie removal and no-store.
+  This run used mock authentication and API responses. Genuine Better
+  Auth browser sessions, expiry, approval/rejection and manual Windows
+  Narrator remain pending.
+- Resume after Docker Desktop's Linux Engine is running. Reverify the
+  `maintenance-copilot-v2-test` project, `maintenance-copilot-v2-test_default`
+  network, `maintenance-copilot-v2-test_pgdata` volume, `127.0.0.1:15432`
+  publisher and `maintenance_v2_test` role.
+  Verify the base `maintenance_copilot_v2_test` in read-only mode, then
+  select a fresh unique scratch name and record the scratch database OID,
+  cluster and owner before migrations. Reuse the prior guarded M5
+  PostgreSQL and M4D live-auth procedures with a deterministic graph and
+  local synthetic accounts. Exercise the usage SQL and browser matrix,
+  including real approval and rejection, then verify identity again
+  before disposing of that exact scratch database. Hold final M5 security
+  sign-off until both live gates pass. Only this handover and the M5 plan
+  changed during the blocked attempt.
+
+### M5.3C resumed live integration — PASS
+
+- Verified Docker Linux Engine 29.6.1, the healthy `postgres` service in
+  `maintenance-copilot-v2-test`, its `_default` network and `_pgdata`
+  volume, and the sole `127.0.0.1:15432` publisher. A read-only connection
+  verified `maintenance_copilot_v2_test`, role `maintenance_v2_test` and
+  base revision `3ef9a24c861b`. Matched the container and loopback cluster
+  identifiers before creating either scratch database. Credentials were
+  loaded for the harness without printing them.
+- Migrated only fresh scratch databases to `2ad6f90ce481`. Guarded setup
+  created the Better Auth schema, nine synthetic principals and eight
+  PostgreSQL checkpoint-bound proposals. The local Next.js app used
+  genuine Better Auth sessions and its real proxy. FastAPI used real
+  JWT/JWKS and SQL authorization with a deterministic approval graph.
+  Temporary services and outbound connections stayed on loopback. No
+  provider requests, live tariffs or spending were enabled.
+- The final harness recorded **16 passed, 0 failed, 0 skipped**. Real
+  PostgreSQL-backed detail and receipt responses verified complete,
+  partial, unknown, zero, unpriced and legacy states, the exact string
+  `123456789012.123456789012`, unresolved exposure, recorded overage and
+  a shared task identifier across distinct runs. Operator B received
+  HTTP 404 on Operator A's detail. Supervisors retained approval access
+  while the cross-owner payload omitted `usage` and the browser omitted
+  the panel. Verified no-store, delayed old-session GET rejection, real
+  sign-out, persisted session expiry and role downgrade.
+- Real approve and reject, duplicate clicks, concurrent single-use
+  proof, conflicting and stale decisions, response loss before and after
+  commit, and GET-first recovery passed. A controlled restart of only
+  the temporary FastAPI process reconciled completed and deliberately
+  blocked receipts. SQL verified six decisions with expected actor
+  attribution, two untouched pending approvals, eight work orders and
+  eight durable checkpoint threads. The browser checked the accessibility
+  tree, native keyboard interaction and no overflow at 320/390/768/1440 px.
+  The unavailable panel state retains its prior synthetic evidence.
+  Manual Windows Narrator remains pending.
+- The initial live attempt passed two checks and stopped at a repeated
+  synthetic sign-in. The harness retry used its rate-limit-aware login
+  helper after the first UI sign-in. The final run passed without a
+  production source change. Guarded cleanup stopped the temporary
+  processes and verified both marked scratch databases absent:
+  `maintenance_copilot_v2_m5b_c5319f2a` (OID `49153`) and
+  `maintenance_copilot_v2_m5b_87d3e6ac` (OID `49913`). Independent
+  read-only SQL confirmed zero matches for both names and the unchanged
+  base revision `3ef9a24c861b`. Both synthetic Edge profiles were removed.
+  Ignored evidence is under `.next/m53c-live` and `.next/m53c-live-final`.
+- Focused offline regression yielded **72 passed, 0 failed, 0 skipped**
+  using `python -m pytest -q -p no:cacheprovider` with in-memory SQLite
+  and offline model settings on `test_m5_run_usage_api.py`,
+  `test_m2_access.py`, `test_m4d_approval_availability.py`,
+  `test_model_usage.py` and `test_inference_budget.py`. Ruff lint and
+  formatting and `git diff --check` passed. Retained the existing 48
+  frontend passes, TypeScript and webpack build evidence for the unchanged
+  frontend. Only `HANDOVER.md` and `docs/m5-usage-budget-plan.md` changed
+  in the tracked scope. Ready for the owner's review before final M5
+  security audit. Git staging and commits remain owner-controlled.
+
+### Final M5 security and release-readiness audit — 2026-12-09
+
+- Reviewed `upgrade/v2` at `fb5acba`, equal to the local
+  `origin/upgrade/v2` reference. The index was empty. The eight modified
+  and five new files are the intended M5.3 source, tests and records.
+  Reviewed the untracked source and checked the full set for common
+  credential signatures. Local evidence, builds and environment files are
+  ignored. This audit changed only this handover and the M5 plan.
+- Verified that the normal runtime supplies no fixture transport. The
+  inbound application path cannot enable paid dispatch by setting keys,
+  price or budget profiles. The guarded test transport requires
+  `APP_ENV=test`, an injected mock and matching configured profiles.
+  The composite attempt key, conditional settlement and shared budget row
+  lock prevent duplicate transitions. Dispatch authorization commits
+  before transport. Retries and redirects are disabled, and unresolved
+  holds survive restart and UTC rollover. Exact `NUMERIC` and Decimal
+  remain separate from legacy float telemetry and from provider invoices.
+- Owner and retention predicates run in SQL, and cross-owner Supervisor
+  detail omits the usage projection. The reservation join uses both run
+  and task IDs. No-store and session checks cover page reads and the proxy.
+  The panel accepts only the current authorized GET, and approval POST
+  replies cannot restore it. Reviewed the saved 16 live pass records,
+  both exact scratch cleanup records and the 72 backend and 48 frontend
+  verification results. The previously recorded webpack build and
+  TypeScript passed. Turbopack on this Windows host could not create its
+  sandboxed junction or reach the worker; no build change is required.
+- Re-ran 25 frontend workspace regressions with zero failures or skips.
+  Ruff lint, Ruff format and Git whitespace checks passed. Did not rerun
+  database or browser integration. The initial synthetic sign-in failure
+  recorded a timeout without HTTP status. A local, in-memory check of the
+  pinned Better Auth handler returned `400, 400, 400, 429` for four quick
+  invalid email sign-ins. This confirms the throttle can interrupt the
+  harness, while the original cause remains unconfirmed. The rate-aware
+  harness rerun passed. Manual Windows Narrator remains pending.
+- Owner may stage the exact 13 files, review the cached diff, commit and
+  push `upgrade/v2` to update draft PR #2. Check Ruff and pytest, isolated
+  PostgreSQL and pgvector, and Docker health on the pushed revision. The
+  workflow runs on PRs targeting `main` and pushes to `main`. Its isolated
+  DB job covers pgvector, M3 and history. The frontend and live M5 scratch
+  checks retain their separate local evidence. Development sign-off awaits
+  those revision-matched CI results and owner acceptance.

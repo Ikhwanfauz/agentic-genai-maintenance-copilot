@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.api.auth import require_owned_run, require_principal, require_supervisor
 from app.api.dependencies import get_agent_graph
 from app.api.run_history import MAX_CURSOR_LENGTH, decode_history_cursor, list_recent_runs
+from app.api.run_usage import read_run_usage
 from app.core.config import get_settings
 from app.core.privacy import WORKFLOW_FAILURE, redact_text
 from app.db.session import get_db
@@ -21,9 +22,11 @@ from app.models.principal import Principal, PrincipalRole
 from app.schemas.agent_api import (
     AgentApprovalDecisionRequest,
     AgentInvestigationStartRequest,
+    AgentRunDetailWithUsage,
     AgentRunResponse,
     ApprovalDecisionRequest,
     ApprovalReceipt,
+    ApprovalReceiptWithUsage,
     InvestigationRequest,
     RunHistoryPage,
     UnavailableApproval,
@@ -176,7 +179,10 @@ def read_recent_runs(
 
 @router.get(
     "/runs/{run_id}",
-    response_model=AgentRunResponse | ApprovalReceipt,
+    response_model=AgentRunDetailWithUsage
+    | ApprovalReceiptWithUsage
+    | AgentRunResponse
+    | ApprovalReceipt,
     summary="Get an agent run",
 )
 def read_agent_run(
@@ -185,7 +191,20 @@ def read_agent_run(
     principal: CurrentPrincipal,
     database_session: DatabaseSession,
 ) -> AgentRunResponse | ApprovalReceipt:
-    require_owned_run(database_session, run_id, principal)
+    owner_id = require_owned_run(database_session, run_id, principal)
+    result = _read_run_detail(run_id, http_request, principal, database_session)
+    if owner_id != principal.id:
+        return result
+
+    usage = read_run_usage(database_session, run_id, principal)
+    if isinstance(result, ApprovalReceipt):
+        return ApprovalReceiptWithUsage(**result.model_dump(), usage=usage)
+    return AgentRunDetailWithUsage(**result.model_dump(), usage=usage)
+
+
+def _read_run_detail(
+    run_id: str, http_request: Request, principal: Principal, database_session: Session
+) -> AgentRunResponse | ApprovalReceipt:
     try:
         durable = get_settings().langgraph_checkpoint_backend == "postgres"
         receipt = approval_receipt(database_session, run_id) if durable else None
