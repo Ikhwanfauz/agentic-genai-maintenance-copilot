@@ -469,7 +469,7 @@ live credit.
    approval with restricted usage, delayed responses after account/role
    changes, post-approval status refresh, no cache leakage, and unchanged
    public replay. Run scoped Python/TypeScript/browser checks. Manual
-   Narrator remains pending until actual assistive-technology verification.
+   See the owner-operated Narrator walkthrough below for its verified scope.
    No paid inference or live quota activation is needed.
 
 ### M5.3A verification
@@ -489,7 +489,7 @@ and the webpack production build passed. The synthetic Edge fixture verified
 owner and cross-owner rendering, delayed-response isolation, no-store,
 keyboard approval validation, and no overflow from 320 to 1440 px.
 M5.3C verified real authenticated sessions and isolated PostgreSQL.
-Windows Narrator remains pending. See
+See
 [HANDOVER.md](../HANDOVER.md#m53b-authenticated-workspace-usage-panel).
 
 ### M5.3C verification status
@@ -503,8 +503,20 @@ replay prevention and checkpoint recovery across a temporary API restart.
 The first live attempt stopped at a repeated synthetic sign-in. Both
 scratch identities were verified absent after disposal and the V2-test
 base revision remained `3ef9a24c861b`. Focused offline regression yielded
-72 passed. Manual Windows Narrator remains pending. See
+72 passed. See
 [HANDOVER.md](../HANDOVER.md#m53c-resumed-live-integration--pass).
+
+### Manual Windows Narrator — PASS for tested views
+
+The owner operated Windows Narrator on the isolated local synthetic
+fixtures. On the Operator view, Narrator announced **AI Usage & Cost**
+and read the usage labels, token values, and estimated cost. On the
+cross-owner Supervisor view, it read **Proposed work and decision**,
+**Recorded decision**, **Approved**, and **Reconciliation blocked**.
+The usage panel and financial information were absent for the Supervisor.
+The owner reported no accessibility issues during these checks. This
+pass covers the tested walkthrough and carries no full production
+accessibility certification.
 
 ## Remaining owner gates
 
@@ -519,9 +531,8 @@ base revision remained `3ef9a24c861b`. Focused offline regression yielded
    approve the allowed evidence and opening balance procedure, and confirm
    that separately authorised retries require fresh durable tasks.
 4. Review the final M5 audit and approve development sign-off after all
-   three GitHub CI jobs pass for the owner’s commit. Manual Windows Narrator,
-   the optional history hint, denial reasons and remaining-allowance
-   widgets remain pending or deferred.
+   three GitHub CI jobs pass for the owner’s commit. The optional history
+   hint, denial reasons and remaining-allowance widgets remain deferred.
 5. Authorize a separately reviewed live transport and verify the actual
    provider’s input accounting, billing categories and cap enforcement
    under a controlled spend limit. Current mock-only evidence does not

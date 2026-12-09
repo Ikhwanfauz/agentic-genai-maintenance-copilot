@@ -2,7 +2,7 @@
 
 **Last handover update:** 2026-12-09 (Asia/Kuala_Lumpur)
 
-**Phase:** M1–M4D, M5.1, M5.2A and isolated M5.2B complete. The owner confirmed green CI at `fb5acba` in run #26 and draft PR #2 and accepted M5.3C. The final M5 audit found no commit blocker. M5 development sign-off remains conditional on green GitHub checks for the owner’s commit and owner acceptance. Manual Windows Narrator and live provider and deployment gates remain pending.
+**Phase:** M1–M4D, M5.1, M5.2A and isolated M5.2B complete. The owner confirmed green CI at `fb5acba` in run #26 and draft PR #2 and accepted M5.3C. The final M5 audit found no commit blocker. M5 development sign-off remains conditional on green GitHub checks for the owner’s commit and owner acceptance. The owner-confirmed M5 Windows Narrator walkthrough passed for the tested synthetic views. Live provider and deployment gates remain pending.
 
 ## 1. Fast orientation
 
@@ -2585,7 +2585,8 @@ Use no provider credentials, tools, embeddings or external network access.
   pinned Better Auth handler returned `400, 400, 400, 429` for four quick
   invalid email sign-ins. This confirms the throttle can interrupt the
   harness, while the original cause remains unconfirmed. The rate-aware
-  harness rerun passed. Manual Windows Narrator remains pending.
+  harness rerun passed. Manual Windows Narrator was pending at the time of
+  this audit. The owner-confirmed result is recorded below.
 - Owner may stage the exact 13 files, review the cached diff, commit and
   push `upgrade/v2` to update draft PR #2. Check Ruff and pytest, isolated
   PostgreSQL and pgvector, and Docker health on the pushed revision. The
@@ -2593,3 +2594,16 @@ Use no provider credentials, tools, embeddings or external network access.
   DB job covers pgvector, M3 and history. The frontend and live M5 scratch
   checks retain their separate local evidence. Development sign-off awaits
   those revision-matched CI results and owner acceptance.
+
+### M5 owner-operated Windows Narrator walkthrough — PASS
+
+- On the isolated local synthetic Operator view, Narrator announced
+  **AI Usage & Cost** and read the usage labels, token values, and
+  estimated cost.
+- On the isolated local synthetic cross-owner Supervisor view, Narrator
+  read **Proposed work and decision**, **Recorded decision**, **Approved**,
+  and **Reconciliation blocked**. The **AI Usage & Cost** panel and
+  financial information were absent.
+- The owner reported no accessibility issues during these specific checks.
+  This pass covers the owner-operated walkthrough of those two synthetic
+  local views. It does not constitute full production accessibility certification.
