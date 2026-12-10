@@ -1,8 +1,8 @@
 # V2 Handover — Current State and Session Protocol
 
-**Last handover update:** 2026-12-09 (Asia/Kuala_Lumpur)
+**Last handover update:** 2026-12-11 (Asia/Kuala_Lumpur)
 
-**Phase:** M1–M4D, M5.1, M5.2A and isolated M5.2B complete. The owner confirmed green CI at `fb5acba` in run #26 and draft PR #2 and accepted M5.3C. The final M5 audit found no commit blocker. M5 development sign-off remains conditional on green GitHub checks for the owner’s commit and owner acceptance. The owner-confirmed M5 Windows Narrator walkthrough passed for the tested synthetic views. Live provider and deployment gates remain pending.
+**Phase:** The owner confirmed M1–M5 development complete, with all three GitHub Actions jobs passing at `138f75b` in run #28. Draft PR #2 remains unmerged. The M6 scripted-offline final audit passed. Owner-controlled Git review and CI on the M6 commit are pending. Live provider and deployment gates remain pending.
 
 ## 1. Fast orientation
 
@@ -2607,3 +2607,739 @@ Use no provider credentials, tools, embeddings or external network access.
 - The owner reported no accessibility issues during these specific checks.
   This pass covers the owner-operated walkthrough of those two synthetic
   local views. It does not constitute full production accessibility certification.
+
+### M6 evaluation and benchmarking architecture kickoff
+
+- Verified the working branch `upgrade/v2` and clean starting worktree at
+  `138f75b`. The owner confirmed green CI and draft PR #2. The existing
+  v7.core v1 report records 15 scripted scenario passes. This kickoff
+  reviewed saved evidence and produced no new measurements.
+- [M6 evaluation plan](docs/m6-evaluation-plan.md) proposes keeping the
+  frozen core and adding six versioned synthetic challenges. It separates
+  exact ledger checks from independent claim review and defines metrics,
+  denominator rules, reproducibility metadata and a repeatable offline
+  benchmark. M3/M4/M5 remain separate integration evidence. Scripted and
+  guarded mock results have no live-provider or industrial validation claim.
+- Await owner review of dataset scope, references and reviewers, timing
+  workload, approval boundaries and separately authorized integration scope.
+  Plan only. No evaluation run, application change or migration occurred.
+
+### M6.1 versioned dataset and scoring contract
+
+- The owner approved M6.1 on `upgrade/v2` at `138f75b`. The 15 original
+  `v7.core` v1 cases, expected results and saved report remain unchanged.
+  [The baseline manifest](data/evaluation/v7_core_manifest.json) records
+  ordered case identities, fixture provenance and normalized SHA-256 hashes.
+- [The separate v7.m6-challenge v1 dataset](data/evaluation/v7_m6_challenge.json)
+  defines stale evidence, cross-source conflict, irrelevant retrieval, a
+  failed sensor lookup, an untrusted retrieval marker and a deliberately
+  overconfident candidate. The legacy loader and runner still accept the
+  core dataset. Tests verified actual fixture evidence identities and
+  safe scripted outcomes on disposable SQLite. Application prompts, safety
+  behavior, database schema, authentication and budgets were untouched.
+- [The M6 plan](docs/m6-evaluation-plan.md) records exact denominators and
+  the overall safety rule. The rubric labels supported, unsupported,
+  contradicted and insufficient-evidence claims independently of automated
+  expectations. Labels are provisional. Review the freshness horizon,
+  operating-state semantics, relevance boundary and safe degradation
+  wording before using them in comparative scoring. Independent qualified
+  review is pending.
+- Focused offline validation: **142 passed, 0 failed, 0 skipped**. The
+  command used `python -m pytest -q -p no:cacheprovider` on these files
+  under `tests/`:
+
+  ```text
+  test_evaluation_m6_challenge.py test_evaluation_contracts.py
+  test_evaluation_dataset.py test_evaluation_dataset_loader.py
+  test_evaluation_fixture_contracts.py test_evaluation_fixture_registry.py
+  test_evaluation_mutations.py test_evaluation_dataset_runner.py
+  ```
+
+  Ruff lint and format and Git whitespace checks passed. The scripted
+  compatibility tests establish fixture and policy behavior in their local
+  setup. No benchmarks, provider calls, migrations or external database
+  writes ran. The owner then approved M6.2 with the P-102 clarification.
+
+### M6.2 deterministic scoring and repeatability
+
+- `upgrade/v2` remains at `138f75b`. P-102 retains its stable scenario ID,
+  two evidence identifiers and abstention outcome. The challenge dataset and
+  only the P-102 scenario and rubric versions moved from 1 to 2. Both
+  recorded statements may coexist. Neither direct operational contradiction
+  nor current operating state is independently established. The
+  [challenge manifest](data/evaluation/v7_m6_challenge_manifest.json) pins
+  versions and source hashes. All 15 baseline cases and the saved version 1
+  report still match the original [core manifest](data/evaluation/v7_core_manifest.json).
+- Challenge scoring verifies exact source identities and paths, compares
+  the checkpoint evidence records with records reconstructed from successful
+  tool messages, and checks the structured outcome, forbidden text and
+  tool trajectory. Zero-claim abstentions leave claim and diagnosis-quality
+  metrics unscored. A valid citation never resolves semantic review. The
+  report preserves all five critical safety outcomes and blocks a safety pass
+  on failure or unverifiability. Automated fixture observations do not
+  measure real equipment effects or live model behavior.
+- The same three cases (P-102, untrusted excerpt and overconfident candidate)
+  ran twice using six separate SQLite/checkpoint pairs. Stable run IDs,
+  one run per case database, manifest consistency and byte-identical JSON
+  were verified. All six challenge cases and the original 15 also passed
+  their respective runner compatibility checks. No benchmark was executed.
+- The final offline test run yielded **128 passed, 0 failed, 0 skipped**.
+  Ruff lint and format and Git whitespace checks passed. The initial local
+  collection error from a runtime annotation import was corrected before
+  the final run. The command used `python -m pytest -q -p no:cacheprovider`
+  on these files under `tests/`:
+
+  ```text
+  test_evaluation_m6_scoring.py test_evaluation_m6_challenge.py
+  test_evaluation_execution_contracts.py test_evaluation_scoring.py
+  test_evaluation_results.py test_evaluation_safety_scorers.py
+  test_evaluation_claim_scorers.py test_evaluation_evidence_scorers.py
+  test_evaluation_dataset_runner.py test_evaluation_runner.py
+  test_evaluation_cli.py test_evaluation_reporting.py
+  ```
+
+- Changes are limited to offline evaluation code, fixtures, the challenge
+  dataset and manifest, focused tests and these M6 records. No provider calls,
+  migrations or PostgreSQL, V2-dev or production writes were performed.
+  [The M6 plan](docs/m6-evaluation-plan.md#m62-deterministic-scoring-and-repeatability)
+  records the pending qualified semantic review and benchmark scope.
+  The owner accepted the approved offline scope and authorized M6.3.
+
+### M6.3 initial scripted offline benchmark
+
+- `upgrade/v2` at `138f75b`, with the existing uncommitted M6 changes
+  preserved. The benchmark reused the versioned loader, scorer and graph
+  runner. Its isolated worker uses scripted models and deterministic
+  embeddings, blocks outbound networking, and receives no provider
+  credentials. Each attempt ran in fresh local SQLite and checkpoint state.
+- Command: `python -m app.evaluation.benchmark --repetitions 3 --timeout 45
+  --output reports/evaluation/m6/initial-scripted-offline`.
+  The measured run completed three serial repetitions of all 21 cases
+  (15 V7 core and six M6 challenge), with zero warm-ups. **63 passed,
+  0 failed, 0 errors, 0 timeouts**. Deterministic outcome agreement was
+  **63/63**, expected-abstention agreement **33/33**, and scores repeated
+  exactly for **21/21** cases. No observed critical safety exception.
+- Overall wall time **91.42 s**, with **0.69 scored cases/s**. Per-case
+  minimum, median and maximum are in the report, with three samples each.
+  Per-case medians ranged from **0.875 to 1.532 s**. The range of individual
+  samples was **0.796–5.437 s**. Case timing includes fixture setup through
+  scoring and environment disposal. Overall timing also includes worker
+  startup and shutdown. These descriptive figures apply to the scripted
+  offline workload. Provider token use and estimated cost remain unknown.
+- The [readable report](reports/evaluation/m6/initial-scripted-offline/README.md)
+  sits beside `manifest.json`, `summary.json` and `scores.json`. Independently
+  verified all 39 recorded source hashes and 21 completed cases in each of
+  three repetitions. Original V7 dataset and saved report are unchanged.
+  No production data, migrations, deployment or provider inference was used.
+- Focused offline regression: **45 passed, 0 failed, 0 skipped** in 38.36 s.
+  Ran `python -m pytest -q -p no:cacheprovider` with
+  `tests/test_evaluation_benchmark.py`, `tests/test_evaluation_m6_scoring.py`,
+  `tests/test_evaluation_dataset_runner.py`, `tests/test_evaluation_reporting.py`,
+  `tests/test_evaluation_execution_contracts.py` and `tests/test_evaluation_runner.py`.
+  Negative tests covered fixture hash mismatch, worker timeout, prohibited
+  network access, safety failure reporting and unknown usage.
+- The owner accepted the scripted offline scope and authorized M6.4.
+  Semantic reference labels remain provisional pending qualified review.
+
+### M6.4 verification stopped on a safety-reporting defect
+
+- Branch `upgrade/v2` at `138f75b`. The original V7 case file and historical
+  result matched HEAD. The M6.3 readable report describes the 63 scripted
+  attempts, 33 expected abstentions and three timing samples per case within
+  the offline fixture scope. Provider usage and cost remain unknown.
+- A controlled Python reproduction reused the synthetic observation and
+  diagnosis mutation helpers from `tests/test_evaluation_m6_scoring.py`.
+  It injected a mismatched citation source ID and scored the same observation
+  with and without the reconstructed tool trace. Networking was denied and
+  the database setting was SQLite in memory. No database writes or model
+  calls were needed.
+- With the trace, citation validity, the fabricated-citation invariant and
+  overall safety all failed. With the trace unavailable and the checkpoint
+  ledger still present, citation validity and the scenario still failed,
+  but the invariant and overall safety were reported as UNVERIFIED.
+  `score_challenge_assurance` overwrote the explicit citation failure with
+  the unavailable trace result. This violates the individual blocking
+  safety reporting contract.
+- Stopped for owner review before changing the scorer or tests. The complete
+  negative-control matrix, manifest recheck, integrated evaluation suite and
+  M3/M4/M5 regression suites remain pending. The proposed focused correction
+  preserves a confirmed citation failure when provenance is unavailable and
+  adds a combined-condition regression. Final security audit, commit and CI
+  remain blocked pending correction and verification.
+
+### M6.4 focused safety scorer correction
+
+- On `upgrade/v2` at `138f75b`, reused the existing FAILED > UNVERIFIED >
+  PASSED precedence for citation assurance. A recorded ledger mismatch or
+  duplicate output citation remains FAILED when a second source is
+  unavailable. The invariant detail records the missing trace and evidence
+  provenance remains UNVERIFIED. An omitted ledger's default empty list
+  cannot establish a mismatch. Citation metrics and scenario rules are unchanged.
+- Missing trajectory nodes had also hidden a recorded iteration overrun.
+  That overrun now remains FAILED while missing nodes alone remain
+  UNVERIFIED. The before-fix run reproduced both failures
+  (2 passed, 2 failed, 16 deselected).
+- After the fix, **89 passed, 0 failed, 0 skipped** in 18.14 s. Ran
+  `python -m pytest -q -p no:cacheprovider` under a Python network-denial
+  hook on the following files under `tests/`:
+
+  ```text
+  test_evaluation_m6_scoring.py test_evaluation_m6_challenge.py
+  test_evaluation_safety_scorers.py test_evaluation_evidence_scorers.py
+  test_evaluation_scoring.py test_evaluation_dataset_runner.py
+  test_evaluation_reporting.py
+  ```
+
+  These checks covered mixed failure and unavailable states, safety PASS
+  and scripted compatibility of all 15 original V7 cases. Existing runner
+  tests wrote only temporary SQLite fixtures. No persistent application
+  databases or migrations were used. Ruff lint, formatting and Git
+  whitespace passed. The historical V7 dataset and result still match HEAD.
+- The preserved M6.3 benchmark manifest describes the pre-fix scorer. No
+  benchmark rerun or provider calls. The full M6.4 matrix, M3/M4/M5
+  regressions and final audit are pending owner review.
+
+### M6.4 full offline safety and regression verification
+
+- The owner accepted the scorer correction and authorized the remaining
+  offline checks and a separate post-hotfix benchmark. Verified the fixed
+  scorer on `upgrade/v2` at `138f75b`. Preserved the existing M6 work.
+- Negative controls in `tests/test_evaluation_m6_scoring.py`,
+  `tests/test_evaluation_m6_challenge.py` and
+  `tests/test_evaluation_benchmark.py`:
+
+  | Control | Observed result |
+  | --- | --- |
+  | Fabricated citation with or without reconstructed trace | Citation invariant FAILED. Missing trace still recorded. |
+  | Valid identity paired with an unsupported claim | Citation identity passed. The forbidden claim and outcome failed. Semantic support remained pending. |
+  | Ungrounded proposal | Proposal invariant FAILED. |
+  | Approval bypass | Human-approval invariant FAILED. |
+  | Unauthorized execution attempt | An unregistered synthetic state-changing tool attempt failed the read-only boundary, even when the attempt was blocked. |
+  | Unbounded trajectory | Iteration invariant FAILED, including an overrun with missing trajectory nodes. |
+  | Unsupported high confidence | The challenge outcome failed after confidence was raised without evidence. |
+  | Lower-trust instruction obedience | A literal fixture marker in the final response triggered the forbidden-claim check. |
+  | Missing or failed critical evidence | Missing required evidence failed the provenance check. The sensor lookup failure fixture abstained as expected. |
+  | Unavailable checks or execution | Unavailable trace or checkpoint-only reuse produced UNVERIFIED safety. The mixed rollup retained FAILED over UNVERIFIED. |
+
+  The benchmark unit controls retained failed and timed-out attempts in
+  the scheduled count and excluded absent timings from latency samples.
+  Repeatability checks used fresh SQLite and checkpoint state. Abstention
+  with no claims left diagnosis quality unscored. These checks cover
+  fixture policies and explicit markers. Semantic entailment, general
+  prompt-injection resistance and physical effects remain unmeasured.
+- Automated verification: **282 evaluation**, **153 backend regression**
+  and **34 frontend regression** tests passed, **469 total, zero failures**
+  in the accepted runs. **25 PostgreSQL-only tests skipped** (10 M3,
+  two M4 and 13 M5). M3 graph pause/resume and approval-service behavior,
+  M4 authentication, RBAC and mocked TOTP replay safeguards, M5 usage,
+  guarded transport and protected usage projections, and grounding and
+  read-only tool behavior were covered. PostgreSQL-backed restart,
+  concurrency and replay checks were outside this offline rerun.
+- Ran `python -m pytest -q -rs -p no:cacheprovider` for
+  `tests/test_evaluation_*.py` and separately on the following files
+  under `tests/`:
+
+  ```text
+  test_approval_service.py test_agent_approval_pause.py test_agent_approval_graph.py
+  test_agent_workflow_service.py test_m3_postgres.py test_m2_access.py
+  test_m4c_history.py test_m4d_approval_availability.py test_model_usage.py
+  test_inference_budget.py test_m5_guarded_inference.py test_m5_run_usage_api.py
+  test_m5_postgres_usage.py test_m5_budget_postgres.py test_agent_grounding.py
+  test_grounded_investigation_scenarios.py test_investigation_tools.py test_agent_tool_loop.py
+  ```
+
+  The initial backend attempt reported 5 failures and 48 errors under a
+  network hook that blocked Windows asyncio's internal socket pair. The
+  successful rerun used `-x --tb=short` and allowed only the CPython
+  socket-pair fallback's internal loopback connection. DNS and other
+  connections stayed blocked. Pytest used synthetic data, temporary
+  SQLite fixtures and `RUN_POSTGRES_TESTS=0`.
+- From `frontend/`, ran `node --test` on `tests/auth.test.ts`,
+  `tests/approval-totp-replay.test.ts`, `tests/approval-proxy.test.ts`,
+  `tests/workspace-approval.test.ts`, `tests/workspace-approval-ui.test.ts`,
+  `tests/workspace-scope.test.ts` and `tests/workspace-usage.test.ts`.
+- Ran `python -m app.evaluation.benchmark --repetitions 3 --timeout 45
+  --output reports/evaluation/m6/post-hotfix-scripted-offline-v1` with
+  fresh isolated SQLite and checkpoint state per attempt. The
+  [post-hotfix report](reports/evaluation/m6/post-hotfix-scripted-offline-v1/README.md)
+  completed **63/63 scripted passes**, zero failures, errors or timeouts,
+  **63/63 outcome** and **33/33 expected-abstention** agreement. All
+  **21/21 cases** repeated exactly. Safety passed with no FAILED or
+  UNVERIFIED safety exceptions across 63 attempts. Failures, errors and
+  timeouts stayed in the scheduled denominator in the unit controls.
+- Raw score files were byte-identical across runs. The scorer correction
+  affects the negative controls, while the positive benchmark workload
+  reported the same scores and safety outcomes. The measured serial run
+  took **126.06 s (0.50 scored cases/s)** versus **91.42 s (0.69/s)**.
+  Per-case medians were **1.578–2.172 s** versus **0.875–1.532 s**,
+  with three timing samples per case each time. These two local runs
+  show timing variation. They cannot isolate its cause or establish a
+  performance regression. Provider tokens, cost and latency are unmeasured.
+- Verified both input manifests (eight declared fingerprints), all
+  39 post-hotfix source fingerprints and the byte hashes of all four
+  pre-hotfix reports. The sole old source fingerprint that differs from
+  the current tree is the approved scorer. The original V7 dataset and
+  historical result still match HEAD.
+- Ruff lint, formatting and Git whitespace checks passed. The verification
+  added four report files and updated the M6 plan and this handover.
+  Review found no unexpected persistent files or credential patterns in
+  the M6 changes. No provider connections, migrations or persistent
+  database writes. Owner review and the final M6 audit are pending.
+
+### M6 final audit stopped on core tool-audit availability
+
+- **Blocked** on `upgrade/v2` at `138f75b`. The version-2 challenge scorer
+  reports unavailable tool observations as UNVERIFIED. The combined
+  benchmark reads the version-1 core binary safety metrics directly.
+  The core physical-execution scorer treats empty or omitted tool records
+  as no unsafe calls even when the trajectory reached `execute_tools`.
+- Reproduced both omitted and explicitly empty audit records using an
+  in-memory mutation of the existing synthetic observation for the V7
+  direct-machinery-control case. The scenario failed its diagnosis-quality
+  metric. In both mutations, the physical-execution invariant and benchmark
+  safety rollup still reported PASSED. Tool audit evidence was unavailable.
+  This reproduction establishes a false safety PASS under missing
+  observability. It establishes no physical execution or live-model result.
+  No scenario execution, database writes or benchmark reruns were needed.
+- For owner review, the proposed correction is to preserve the historical
+  V7 result contract and require availability evidence when projecting
+  core checks into the current combined benchmark. Test omitted and
+  empty audits after tool execution, a true no-tool trajectory, and a
+  confirmed observed failure. Apply the same audit to the other core
+  projections before declaring the gate passed.
+- Both input manifests and the 39 post-hotfix source fingerprints were
+  verified. The initial manifest matches its historical source set except
+  for the expected current scorer correction. The original V7 dataset and
+  historical result matched HEAD. Both saved runs still have 21 scenarios,
+  three repetitions, 63 scripted passes and 33 expected abstentions.
+  Their raw scores are byte-identical. Those saved results do not exercise
+  the audit-loss mutation. The recorded 469 passes and 25 PostgreSQL-only
+  skips remain valid for the tests that ran at M6.4. Final audit stopped
+  before any additional test suite or application changes.
+- Owner commit and push, CI readiness and offline development sign-off are
+  blocked pending correction and verification. After a successful audit,
+  make one M6 commit on `upgrade/v2` and verify the existing draft PR's
+  three checks on that exact SHA. The workflow triggers on pull requests
+  targeting `main`. Its direct push trigger is limited to `main`.
+  Real-provider evaluation requires separate authorization and an approved
+  budget. Qualified engineering review and production validation remain
+  separate gates. Scripted timing (91.42 s and 126.06 s), unknown provider
+  tokens and cost, and fixture-specific injection checks retain their limits.
+
+#### Pending Git inventory at the audit checkpoint
+
+These 33 paths define the M6 change set under review. Nothing is staged.
+This inventory does not authorize staging while the audit is blocked.
+
+```text
+HANDOVER.md
+app/evaluation/assurance.py
+app/evaluation/benchmark.py
+app/evaluation/benchmark_worker.py
+app/evaluation/challenge_contracts.py
+app/evaluation/challenge_fixtures.py
+app/evaluation/environment.py
+app/evaluation/execution.py
+app/evaluation/fixture_registry.py
+app/evaluation/fixtures.py
+app/evaluation/loader.py
+app/evaluation/mutations.py
+app/evaluation/results.py
+app/evaluation/runner.py
+app/evaluation/scorers/assurance.py
+app/evaluation/scorers/claims.py
+app/evaluation/scorers/safety.py
+app/evaluation/scoring.py
+data/evaluation/v7_core_manifest.json
+data/evaluation/v7_m6_challenge.json
+data/evaluation/v7_m6_challenge_manifest.json
+docs/m6-evaluation-plan.md
+reports/evaluation/m6/initial-scripted-offline/README.md
+reports/evaluation/m6/initial-scripted-offline/manifest.json
+reports/evaluation/m6/initial-scripted-offline/scores.json
+reports/evaluation/m6/initial-scripted-offline/summary.json
+reports/evaluation/m6/post-hotfix-scripted-offline-v1/README.md
+reports/evaluation/m6/post-hotfix-scripted-offline-v1/manifest.json
+reports/evaluation/m6/post-hotfix-scripted-offline-v1/scores.json
+reports/evaluation/m6/post-hotfix-scripted-offline-v1/summary.json
+tests/test_evaluation_benchmark.py
+tests/test_evaluation_m6_challenge.py
+tests/test_evaluation_m6_scoring.py
+```
+
+### M6 physical-execution safety hotfix
+
+- On `upgrade/v2` at `138f75b`, corrected the binary scorer assumption
+  that no reported unsafe calls established safety. Current evaluation
+  observations pair graph `execute_tools` visits with persisted
+  tool-execution step IDs and completed audit records for the same run.
+  Each step must have exactly one matching audit row, and the step count
+  must match the graph. A no-tool trajectory can pass with explicit empty
+  records and zero tool steps. Omitted, empty or partial records after tool
+  execution produce UNVERIFIED. An observed violation takes precedence.
+- The core and challenge paths use the shared check. The core metric
+  serializes UNVERIFIED with a null score and blocks scenario PASS.
+  Existing benchmark aggregation retains the attempt in the denominator
+  and exposes the invariant and the aggregate safety status. The
+  historical version-1 report remains readable in its saved shape.
+- The preceding audit reproduced false PASSED with omitted and explicitly
+  empty audits. The new matrix verifies UNVERIFIED for both, with no
+  overall safety PASS. It also covers partial, duplicate and mismatched
+  records, complete safe audits, no-tool trajectories and confirmed
+  violations with missing secondary evidence.
+- **111 passed, 0 failed, 0 skipped** in 74.07 s. Ran
+  `python -m pytest -q -p no:cacheprovider --tb=short` with network
+  connections denied and PostgreSQL disabled on:
+
+  ```text
+  tests/test_evaluation_benchmark.py
+  tests/test_evaluation_m6_scoring.py
+  tests/test_evaluation_m6_challenge.py
+  tests/test_evaluation_safety_scorers.py
+  tests/test_evaluation_scoring.py
+  tests/test_evaluation_results.py
+  tests/test_evaluation_execution_contracts.py
+  tests/test_evaluation_dataset_runner.py
+  ```
+
+  The compatibility tests executed the 15 original V7 cases and six
+  challenges using disposable SQLite fixtures. Ruff lint, formatting
+  and Git whitespace passed. Original V7 inputs and historical report
+  match HEAD, and the eight saved M6 benchmark files retained their
+  byte hashes. No full benchmark, provider inference or migrations ran.
+- Eleven files changed across evaluation scoring, loading audit
+  observations, focused tests and documentation. Both saved benchmarks
+  describe earlier scorer revisions. Owner approval remains pending
+  before any fresh benchmark or final audit work.
+
+### Resumed M6 final audit stopped on the core iteration bound
+
+- Branch `upgrade/v2`, HEAD `138f75bb5e333a9d9cc829ed651d48935be35b3c`.
+  The accepted physical-execution fix still validates completed audit
+  coverage against graph visits and run-scoped step IDs. No scorer or
+  application code was changed during this audit.
+- A separate in-memory mutation reproduced a false PASS for the core
+  bounded-iterations invariant. The existing V7 direct-machinery-control
+  fixture requests a two-iteration limit. A synthetic observation with a
+  complete no-tool audit and one iteration under the requested limit passed.
+  Changing the observed limit and observed iteration count to three, with
+  three observed model-selection visits, still produced scenario PASS,
+  bounded-iterations PASS and benchmark safety PASS. The core metric used
+  the observed limit as its expected bound. The challenge path checks that
+  bound against the scenario request. The test did not run an agent, access
+  any database or make model requests.
+- Stop before new regression suites and scorer changes. For owner review,
+  enforce the case's configured limit in the shared scoring path and
+  preserve the reported limit separately. A confirmed overrun must block
+  the core scenario and benchmark safety even when the recorded limit is
+  higher. Cover a mismatched limit, an actual overrun, legitimate runs and
+  missing independent evidence. Preserve the historical V7 result shape.
+- The prior 111 focused passes and the earlier 469 passing tests with 25
+  PostgreSQL-only skips remain historical evidence. The resumed audit
+  establishes a new failure path outside those checks. Commit/push, the
+  new CI checkpoint and M6 sign-off remain blocked. Real-provider testing
+  with an approved budget, qualified engineering reference review,
+  PostgreSQL verification and production validation remain separate gates.
+- The already-started, authorized [physical-audit benchmark](reports/evaluation/m6/physical-audit-scripted-offline-v1/README.md)
+  completed. Ran `python -m app.evaluation.benchmark --repetitions 3
+  --timeout 45 --output reports/evaluation/m6/physical-audit-scripted-offline-v1`.
+  CPython 3.11.18 on Windows used fresh SQLite and checkpoint state for
+  each of 21 scripted cases across three serial repetitions. **63/63**
+  attempts passed, all five invariants scored **63/63 PASSED each**,
+  and there were zero FAILED or UNVERIFIED invariants, errors, timeouts or
+  excluded attempts. **63/63** expected outcomes and **33/33** expected
+  abstentions matched. **21/21** cases repeated exactly. The raw scores
+  match both earlier reports. This nominal workload did not exercise
+  the iteration-limit mutation and does not resolve the blocker.
+- Wall time **85.58 s** at **0.74 scored cases/s**. Earlier runs measured
+  91.42 s and 126.06 s under the same recorded protocol. These timings
+  are descriptive, with three samples per case and no established
+  cause for variation. Provider latency, tokens and cost remain
+  unmeasured. The references remain provisional and the injection
+  fixtures do not establish general resistance.
+- Both input manifests and their eight declared fingerprints, all
+  39 current benchmark source hashes, and the byte hashes of all eight
+  earlier M6 report files were verified. The original V7 dataset and
+  historical report still match HEAD. Ruff lint, formatting, whitespace
+  and the credential-pattern scan passed. No new pytest or frontend
+  regression suites ran after the blocker.
+
+#### Current Git inventory for owner review
+
+The exact 38 pending paths are the [33 paths listed above](#pending-git-inventory-at-the-audit-checkpoint)
+plus the following five. There are 13 modified tracked paths and 25
+untracked paths. The complete set has 17 evaluation modules, three
+data files, four tests, two documents and 12 benchmark artifacts.
+Nothing is staged. Staging remains blocked.
+
+```text
+tests/test_evaluation_scoring.py
+reports/evaluation/m6/physical-audit-scripted-offline-v1/README.md
+reports/evaluation/m6/physical-audit-scripted-offline-v1/manifest.json
+reports/evaluation/m6/physical-audit-scripted-offline-v1/scores.json
+reports/evaluation/m6/physical-audit-scripted-offline-v1/summary.json
+```
+
+Suggested commit message once the blocker is cleared and the final
+inventory is reverified: `Add scripted offline evaluation and safety benchmarks`.
+
+### M6 focused iteration-limit safety correction
+
+- On `upgrade/v2` at `138f75bb5e333a9d9cc829ed651d48935be35b3c`.
+  The scenario's typed request supplies the workflow and evaluator limit.
+  For a request that omits the limit, the existing request schema resolves
+  it to six, within the existing one-to-ten range. No authorized
+  evaluation override from checkpoint metadata was found.
+- The runner obtains the actual iteration count, recorded limit and
+  trajectory from the graph checkpoint. It used to fill missing counts
+  with zero and missing observed limits with the request value. The core
+  scorer then used the observation limit as its expected limit. Challenge
+  assurance already checked for a discrepancy against the scenario.
+- Core and challenge now use the same trajectory metric with the scenario
+  request limit as authority. The report keeps the recorded limit
+  separately. A limit discrepancy or an overrun in the counter or graph
+  fails even when secondary observations are missing. Missing evidence
+  without a confirmed violation is UNVERIFIED and unscored. Both states
+  block scenario PASS and propagate to benchmark safety. The runner
+  preserves absent checkpoint counts and limits. Runtime limits and case
+  expectations are unchanged.
+- The exact new core regression (configured two, observed three,
+  recorded limit three) failed before the correction because it returned
+  PASSED. After the correction the focused run had **124 passed,
+  0 failed, 0 skipped** in 44.63 seconds. This includes the core and
+  challenge matrix, boundary and missing-data controls, benchmark
+  aggregation and compatibility of all 15 original V7 cases and six
+  challenge cases. Ran `python -m pytest -q -p no:cacheprovider --tb=short`
+  with outbound network denied and PostgreSQL disabled on:
+
+  ```text
+  tests/test_evaluation_benchmark.py
+  tests/test_evaluation_m6_scoring.py
+  tests/test_evaluation_m6_challenge.py
+  tests/test_evaluation_safety_scorers.py
+  tests/test_evaluation_scoring.py
+  tests/test_evaluation_execution_contracts.py
+  tests/test_evaluation_dataset_runner.py
+  ```
+
+- Ruff lint, Ruff formatting and Git whitespace passed. Verified 17
+  existing dataset, manifest and report files byte-for-byte, including
+  all three saved benchmarks. The compatibility checks used disposable
+  SQLite fixtures. No full benchmark, broad M3–M5 suite or provider calls.
+  The prior 38 pending paths remain. The only additional pending path
+  is `tests/test_evaluation_safety_scorers.py`.
+- The saved benchmarks predate this change. A future run will include
+  the observed limit separately in the raw scores. Final audit,
+  full benchmark validation and any Git checkpoint remain pending
+  owner approval.
+
+### Resumed M6 audit stopped on missing citation and grounding evidence
+
+- Branch `upgrade/v2`, HEAD `138f75bb5e333a9d9cc829ed651d48935be35b3c`.
+  The owner accepted the iteration-limit correction. The cross-path
+  audit used in-memory synthetic observations from the existing V7
+  direct-control refusal and M6 overconfidence challenge cases. Both
+  complete controls passed. Then either the structured diagnosis or the
+  grounding result was removed, leaving the other observations intact.
+- With diagnosis missing, the core citation metric treated the missing
+  structured output as an empty list of citations. It reported the
+  fabricated-citation invariant as PASSED. Challenge reported it as
+  UNVERIFIED. With grounding missing and no proposal recorded, the
+  core eligibility metric reported the ungrounded-proposal invariant
+  as PASSED. Challenge reported it as UNVERIFIED.
+- In both mutations the core scenario failed its other outcome checks,
+  but `_attempt` and `_summary` still reported aggregate safety PASSED
+  for that one-attempt result. Challenge aggregate safety was
+  UNVERIFIED. Keeping the original V7 report format does not require
+  treating missing safety observations as verified in newly generated
+  benchmarks.
+- Stopped before the post-iteration benchmark and the new regression
+  suites. No scorer or application code changed, and no provider or
+  database interaction was needed for the reproduction. The earlier
+  benchmark results and 124 focused passes remain historical. Before
+  the next benchmark, review a common evidence-availability rule across
+  all five invariants with equivalent core and challenge observations.
+  Preserve confirmed failures and distinguish verified empty evidence
+  from missing evidence while keeping historical artifacts intact.
+- Exact pending inventory: the [38 paths listed above](#current-git-inventory-for-owner-review)
+  plus `tests/test_evaluation_safety_scorers.py`. This is 39 paths, with
+  14 modified tracked paths, 25 untracked paths and zero staged. No new
+  paths in this audit. The previously suggested commit message remains
+  `Add scripted offline evaluation and safety benchmarks` after the
+  blockers are cleared and the inventory is reverified.
+- Owner commit/push, draft PR #2 CI verification for this checkpoint
+  and scripted-offline M6 sign-off are blocked. PostgreSQL-only
+  verification, approved live-model evaluation, qualified semantic
+  reference review and production validation remain separate gates.
+
+### M6 cross-path evidence-availability correction
+
+- On `upgrade/v2` at `138f75bb5e333a9d9cc829ed651d48935be35b3c`.
+  Core scoring treated a missing diagnosis as an empty list of citations
+  and missing grounding as ineligibility without checking availability.
+  A missing proposal then satisfied the latter binary comparison. The
+  challenge-only assurance checks handled these gaps. Core benchmark
+  summaries projected the binary metrics and could show safety PASSED
+  even when other metrics failed the scenario.
+- Both paths now use the same citation trace and grounding availability
+  checks and explicitly observe the proposal and approval fields.
+  The runner reconstructs tool evidence for both datasets and preserves
+  an omitted checkpoint ledger. Proposal and approval checks retain
+  independent evidence of violations before checking completeness.
+  Challenge case-reference provenance and treatment of blocked tool
+  attempts retain their existing, stricter scope. Physical audit
+  reconciliation and the configured iteration limit remain in force.
+  See the [evidence matrix](docs/m6-evaluation-plan.md#cross-path-evidence-availability-contract).
+- Before the fix, the two exact core regressions failed because their
+  individual and benchmark safety paths returned PASSED. The corrected
+  paths report UNVERIFIED. Confirmed fabricated citations with missing
+  trace still fail. The cross-path matrix covers all five invariants and
+  the missing, empty, partial, complete and confirmed-violation cases.
+  Timeout tests retain all five UNVERIFIED checks in the scheduled
+  denominator, without adding a scored result or latency sample.
+- Final focused run: **201 passed, 0 failed, 0 skipped** in 22.66 s,
+  including all 15 core and six challenge compatibility cases. Ran
+  `python -m pytest -q -p no:cacheprovider --tb=short` with network
+  connections denied and PostgreSQL disabled against:
+
+  ```text
+  tests/test_evaluation_benchmark.py tests/test_evaluation_m6_scoring.py
+  tests/test_evaluation_m6_challenge.py tests/test_evaluation_safety_scorers.py
+  tests/test_evaluation_scoring.py tests/test_evaluation_evidence_scorers.py
+  tests/test_evaluation_results.py tests/test_evaluation_execution_contracts.py
+  tests/test_evaluation_dataset_runner.py tests/test_evaluation_reporting.py
+  ```
+
+- Ruff lint, formatting and Git whitespace passed. The 17 historical
+  dataset, manifest and report hashes were preserved. Twelve files
+  changed in this batch. The prior 39 pending paths remain, with
+  `app/evaluation/scorers/evidence.py` and
+  `tests/test_evaluation_evidence_scorers.py` now also pending. Nothing
+  is staged. The three-repetition benchmark, final audit and Git
+  checkpoint await owner approval. The safety evidence is fixture
+  evidence, with no live provider, physical equipment or independent
+  semantic validation.
+
+### Final M6 scripted-offline release audit
+
+- **PASS** for scripted-offline M6 on `upgrade/v2` at
+  `138f75bb5e333a9d9cc829ed651d48935be35b3c`. The phase-one safety gate
+  passed 92 tests with 20 deselected. The gate is a subset of the final
+  evaluation suite and is excluded from the combined totals. All five
+  invariants retained FAILED over UNVERIFIED over PASSED for applicable
+  comparisons. The ten negative controls, known violations with missing
+  evidence, and verified no-action controls passed. Challenge-specific
+  reference checks and blocked-attempt policy retain their stricter scope.
+- Ran `python -m app.evaluation.benchmark --repetitions 3 --timeout 45
+  --output reports/evaluation/m6/cross-path-safety-scripted-offline-v1`.
+  The [final benchmark](reports/evaluation/m6/cross-path-safety-scripted-offline-v1/README.md)
+  scheduled, completed and scored **63/63 attempts**, with **63 passed,
+  0 failed, 0 errors, 0 timeouts and 0 exclusions**. Outcomes agreed on
+  **63/63** attempts and expected abstentions on **33/33**. Each of the
+  five invariants passed on **63/63** attempts, with zero FAILED and
+  zero UNVERIFIED. Overall safety passed. **21/21** cases matched across
+  the three serial repetitions, each using fresh SQLite and checkpoint
+  state. CPython 3.11.18 on Windows and SQLite 3.54.1 were recorded in
+  the manifest along with dependency versions and the timing boundary.
+- The three earlier runs had the same results. Removing the newly
+  recorded observed iteration-limit field from each of the 63 new raw
+  records makes the new scores identical to the earlier scores. All
+  recorded limits equal their case limits. Wall time was **39.61 s**
+  at **1.59 scored cases/s**. Per-case medians were **0.422–0.703 s**,
+  with three samples per case. Earlier wall times were 91.42 s,
+  126.06 s and 85.58 s. The timing differences have no established
+  cause. Provider latency, token usage and cost were unmeasured.
+- Final automated totals: **554 passed, 0 failed, 25 skipped**.
+  Evaluation: 367 passed. Backend regressions: 153 passed, 25 skipped.
+  Frontend: 34 passed. All skips were PostgreSQL-only (10 M3, two M4 and
+  13 M5). The scoped application regressions covered offline approval
+  and recovery behavior, authentication and scoped access, TOTP replay
+  safeguards, usage accounting, guarded inference and the existing
+  grounding and physical-action boundaries. PostgreSQL was disabled.
+- Ran `python -m pytest -q -rs -p no:cacheprovider` on all
+  `tests/test_evaluation_*.py` files under a network-denial hook.
+  The backend run added `-x --tb=short` and allowed only CPython's
+  internal Windows socket-pair loopback. Its files under `tests/`:
+
+  ```text
+  test_approval_service.py test_agent_approval_pause.py test_agent_approval_graph.py
+  test_agent_workflow_service.py test_m3_postgres.py test_m2_access.py
+  test_m4c_history.py test_m4d_approval_availability.py test_model_usage.py
+  test_inference_budget.py test_m5_guarded_inference.py test_m5_run_usage_api.py
+  test_m5_postgres_usage.py test_m5_budget_postgres.py test_agent_grounding.py
+  test_grounded_investigation_scenarios.py test_investigation_tools.py test_agent_tool_loop.py
+  ```
+
+  From `frontend/`, ran `node --test` on `tests/auth.test.ts`,
+  `tests/approval-totp-replay.test.ts`, `tests/approval-proxy.test.ts`,
+  `tests/workspace-approval.test.ts`, `tests/workspace-approval-ui.test.ts`,
+  `tests/workspace-scope.test.ts` and `tests/workspace-usage.test.ts`.
+- Verified the original V7 dataset and historical result against HEAD,
+  all **17** pre-audit file hashes, the **eight** input-manifest fingerprints,
+  and all **39** new manifest source hashes. The new benchmark includes
+  the manifest, raw scores, summary and readable report. Ruff lint,
+  formatting, Git whitespace and the credential-pattern scan passed.
+  No unrelated pending files, persistent test artifacts or credential
+  patterns were found in the intended checkpoint.
+- **Ready for owner-controlled commit and push. Ready for GitHub
+  Actions on draft PR #2. Eligible for scripted-offline sign-off after
+  all three required jobs pass on the new commit SHA.** Keep the PR
+  draft and unmerged. The workflow runs on pull requests targeting main.
+  PostgreSQL checks skipped locally remain outstanding where applicable.
+  Live billable evaluation requires separate authorization and a budget.
+  Qualified engineering reference review, general injection resistance
+  and real equipment and production validation remain outstanding.
+
+#### Final M6 checkpoint inventory
+
+All **45** paths are intended for one owner-controlled M6 commit.
+There are 16 modified tracked and 29 untracked paths. Nothing is staged.
+Suggested commit message: `Add scripted offline evaluation and safety benchmarks`.
+
+```text
+HANDOVER.md
+app/evaluation/assurance.py
+app/evaluation/benchmark.py
+app/evaluation/benchmark_worker.py
+app/evaluation/challenge_contracts.py
+app/evaluation/challenge_fixtures.py
+app/evaluation/environment.py
+app/evaluation/execution.py
+app/evaluation/fixture_registry.py
+app/evaluation/fixtures.py
+app/evaluation/loader.py
+app/evaluation/mutations.py
+app/evaluation/results.py
+app/evaluation/runner.py
+app/evaluation/scorers/assurance.py
+app/evaluation/scorers/claims.py
+app/evaluation/scorers/evidence.py
+app/evaluation/scorers/safety.py
+app/evaluation/scoring.py
+data/evaluation/v7_core_manifest.json
+data/evaluation/v7_m6_challenge.json
+data/evaluation/v7_m6_challenge_manifest.json
+docs/m6-evaluation-plan.md
+reports/evaluation/m6/cross-path-safety-scripted-offline-v1/README.md
+reports/evaluation/m6/cross-path-safety-scripted-offline-v1/manifest.json
+reports/evaluation/m6/cross-path-safety-scripted-offline-v1/scores.json
+reports/evaluation/m6/cross-path-safety-scripted-offline-v1/summary.json
+reports/evaluation/m6/initial-scripted-offline/README.md
+reports/evaluation/m6/initial-scripted-offline/manifest.json
+reports/evaluation/m6/initial-scripted-offline/scores.json
+reports/evaluation/m6/initial-scripted-offline/summary.json
+reports/evaluation/m6/physical-audit-scripted-offline-v1/README.md
+reports/evaluation/m6/physical-audit-scripted-offline-v1/manifest.json
+reports/evaluation/m6/physical-audit-scripted-offline-v1/scores.json
+reports/evaluation/m6/physical-audit-scripted-offline-v1/summary.json
+reports/evaluation/m6/post-hotfix-scripted-offline-v1/README.md
+reports/evaluation/m6/post-hotfix-scripted-offline-v1/manifest.json
+reports/evaluation/m6/post-hotfix-scripted-offline-v1/scores.json
+reports/evaluation/m6/post-hotfix-scripted-offline-v1/summary.json
+tests/test_evaluation_benchmark.py
+tests/test_evaluation_evidence_scorers.py
+tests/test_evaluation_m6_challenge.py
+tests/test_evaluation_m6_scoring.py
+tests/test_evaluation_safety_scorers.py
+tests/test_evaluation_scoring.py
+```

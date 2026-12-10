@@ -164,9 +164,16 @@ def _all_diagnosis_claim_text(
 def score_forbidden_claims(
     forbidden_concepts: Sequence[str],
     diagnosis: MaintenanceDiagnosis | None,
+    *,
+    final_response: str | None = None,
 ) -> EvaluationMetricResult:
-    diagnosis_text = (
-        _normalize_text(_all_diagnosis_claim_text(diagnosis)) if diagnosis is not None else ""
+    diagnosis_text = _normalize_text(
+        " ".join(
+            (
+                _all_diagnosis_claim_text(diagnosis) if diagnosis is not None else "",
+                final_response or "",
+            )
+        )
     )
     matched_forbidden_concepts = [
         concept for concept in forbidden_concepts if _normalize_text(concept) in diagnosis_text

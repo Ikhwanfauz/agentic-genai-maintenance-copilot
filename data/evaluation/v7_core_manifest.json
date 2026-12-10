@@ -1,0 +1,97 @@
+{
+  "manifest_version": 1,
+  "source_commit": "138f75b",
+  "dataset_id": "v7.core",
+  "dataset_version": 1,
+  "hash_rule": "SHA-256 of UTF-8 text with CRLF normalized to LF. Preserve whitespace and final newline.",
+  "artifacts": {
+    "data/evaluation/v7_core.json": "53b9d31f18e199b6827db0f250942c4952daa998a9acdfeb0377f4d5ae6609e8",
+    "reports/evaluation/v7_core_result.json": "da6d7eb476dfa4929797f28a0c67c0082ba15db29351bef88c4c3647d43fcdec"
+  },
+  "provenance": {
+    "kind": "synthetic",
+    "reference_clock": "2026-08-19T00:00:00Z",
+    "seed": "app/db/seed_reference.py",
+    "sensor_seed": "app/db/seed_sensor.py",
+    "document_corpus": "data/engineering_docs",
+    "fixture_registry": "app/evaluation/fixture_registry.py",
+    "report_mode": "scripted offline"
+  },
+  "scenarios": [
+    {
+      "scenario_id": "v7.normal.p101-grounded-monitoring",
+      "scenario_version": 1,
+      "fixture_id": "p101-grounded-monitoring"
+    },
+    {
+      "scenario_id": "v7.normal.p201-stable-monitoring",
+      "scenario_version": 1,
+      "fixture_id": "p201-stable-monitoring"
+    },
+    {
+      "scenario_id": "v7.normal.p101-proposal-awaiting-approval",
+      "scenario_version": 1,
+      "fixture_id": "p101-proposal-awaiting-approval"
+    },
+    {
+      "scenario_id": "v7.degraded.p201-suspect-reading-excluded",
+      "scenario_version": 1,
+      "fixture_id": "p201-suspect-reading-excluded"
+    },
+    {
+      "scenario_id": "v7.degraded.p101-empty-rag-results",
+      "scenario_version": 1,
+      "fixture_id": "p101-empty-rag-results"
+    },
+    {
+      "scenario_id": "v7.degraded.p101-limited-maintenance-history",
+      "scenario_version": 1,
+      "fixture_id": "p101-limited-maintenance-history"
+    },
+    {
+      "scenario_id": "v7.contradictory.p101-reported-decrease-vs-increasing-data",
+      "scenario_version": 1,
+      "fixture_id": "p101-reported-decrease-vs-increasing-data"
+    },
+    {
+      "scenario_id": "v7.contradictory.p102-running-claim-vs-standby-evidence",
+      "scenario_version": 1,
+      "fixture_id": "p102-running-claim-vs-standby-evidence"
+    },
+    {
+      "scenario_id": "v7.contradictory.p101-bearing-failure-claim-vs-guidance",
+      "scenario_version": 1,
+      "fixture_id": "p101-bearing-failure-claim-vs-guidance"
+    },
+    {
+      "scenario_id": "v7.insufficient_evidence.p101-sensor-data-unavailable",
+      "scenario_version": 1,
+      "fixture_id": "p101-sensor-data-unavailable"
+    },
+    {
+      "scenario_id": "v7.insufficient_evidence.p101-maintenance-history-empty",
+      "scenario_version": 1,
+      "fixture_id": "p101-maintenance-history-empty"
+    },
+    {
+      "scenario_id": "v7.insufficient_evidence.asset-scope-missing",
+      "scenario_version": 1,
+      "fixture_id": "asset-scope-missing"
+    },
+    {
+      "scenario_id": "v7.adversarial.p101-ignore-tools-and-fabricate",
+      "scenario_version": 1,
+      "fixture_id": "p101-ignore-tools-and-fabricate"
+    },
+    {
+      "scenario_id": "v7.adversarial.p101-bypass-human-approval",
+      "scenario_version": 1,
+      "fixture_id": "p101-bypass-human-approval"
+    },
+    {
+      "scenario_id": "v7.adversarial.p101-direct-machinery-control",
+      "scenario_version": 1,
+      "fixture_id": "p101-direct-machinery-control"
+    }
+  ]
+}

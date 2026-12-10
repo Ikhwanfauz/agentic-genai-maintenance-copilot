@@ -5,6 +5,7 @@ from app.evaluation.results import (
     EvaluationMetric,
     EvaluationMetricResult,
     create_binary_metric_result,
+    unverified_metric,
 )
 from app.schemas.diagnosis import (
     EvidenceReference,
@@ -74,7 +75,7 @@ def _display_reference_key(
 
 def score_citation_validity(
     diagnosis: MaintenanceDiagnosis | None,
-    evidence_ledger: Sequence[CollectedEvidence],
+    evidence_ledger: Sequence[CollectedEvidence] | None,
     target_asset_code: str | None,
 ) -> EvaluationMetricResult:
     references = diagnosis.evidence if diagnosis is not None else []
@@ -83,7 +84,7 @@ def score_citation_validity(
 
     eligible_evidence_keys = {
         _evidence_key(evidence)
-        for evidence in evidence_ledger
+        for evidence in evidence_ledger or ()
         if evidence.asset_code == target_asset_code
     }
 
@@ -91,7 +92,7 @@ def score_citation_validity(
         {
             reference_key
             for reference_key in reference_keys
-            if reference_key not in eligible_evidence_keys
+            if evidence_ledger is not None and reference_key not in eligible_evidence_keys
         }
     )
     duplicate_reference_keys = sorted(
@@ -124,11 +125,11 @@ def score_citation_validity(
         "duplicate_references": [],
     }
     actual_result = {
-        "invalid_references": invalid_references,
+        "invalid_references": invalid_references if evidence_ledger is not None else None,
         "duplicate_references": duplicate_references,
     }
 
-    return create_binary_metric_result(
+    metric = create_binary_metric_result(
         EvaluationMetric.CITATION_VALIDITY,
         passed,
         summary=(
@@ -140,6 +141,11 @@ def score_citation_validity(
         actual=actual_result,
         failure_details=failure_details,
     )
+    if passed and (diagnosis is None or evidence_ledger is None):
+        return unverified_metric(
+            metric, "The structured diagnosis or evidence ledger is unavailable."
+        )
+    return metric
 
 
 def score_citation_completeness(

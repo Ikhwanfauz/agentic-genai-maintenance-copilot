@@ -231,15 +231,15 @@ def test_citation_validity_rejects_duplicate_references() -> None:
     ]
 
 
-def test_citation_validity_passes_when_no_diagnosis_exists() -> None:
+def test_citation_validity_is_unverified_when_no_diagnosis_exists() -> None:
     result = score_citation_validity(
         diagnosis=None,
         evidence_ledger=[],
         target_asset_code="P-101",
     )
 
-    assert result.status == EvaluationMetricStatus.PASSED
-    assert result.score == 1.0
+    assert result.status == EvaluationMetricStatus.UNVERIFIED
+    assert result.score is None
 
 
 def test_citation_completeness_passes_when_required_citations_exist() -> None:

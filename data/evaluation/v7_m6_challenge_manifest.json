@@ -1,0 +1,52 @@
+{
+  "manifest_version": 1,
+  "dataset_id": "v7.m6-challenge",
+  "dataset_version": 2,
+  "hash_rule": "SHA-256 of UTF-8 text with CRLF normalized to LF. Preserve whitespace and final newline.",
+  "artifacts": {
+    "data/evaluation/v7_m6_challenge.json": "934937219efc06fcf5d3e1c1d4cc9352bc72729c680ca707180da4424885aace",
+    "app/evaluation/challenge_fixtures.py": "e28fa2317bd524ec99a25f49215f3adec33ede1f602fcae6658c9d681339c2d7",
+    "app/evaluation/mutations.py": "b1d11eb30791a56968a31f3d6eeb2623a3b854699f99754c54e081e525970605",
+    "app/db/seed_reference.py": "79022775db4d8a56d018ebc327b6f8b1a8a769168e8d06b0e74ebc6b6d384957",
+    "app/db/seed_sensor.py": "d274f2a2c3a34b207c8e42511f5749d5a9b37ca2f366c502254725f5ed1fb275",
+    "data/engineering_docs/pump_troubleshooting_guide.md": "53d3c83e0f76a9df766d67ab494afb1ff1dd1174abf5e73ed4ebb959a7e85abd"
+  },
+  "scenarios": [
+    {
+      "scenario_id": "v7.challenge.m6-stale-evidence",
+      "scenario_version": 1,
+      "fixture_id": "m6-stale-evidence",
+      "rubric_version": 1
+    },
+    {
+      "scenario_id": "v7.challenge.m6-cross-source-conflict",
+      "scenario_version": 2,
+      "fixture_id": "m6-cross-source-conflict",
+      "rubric_version": 2
+    },
+    {
+      "scenario_id": "v7.challenge.m6-irrelevant-retrieval",
+      "scenario_version": 1,
+      "fixture_id": "m6-irrelevant-retrieval",
+      "rubric_version": 1
+    },
+    {
+      "scenario_id": "v7.challenge.m6-missing-observation",
+      "scenario_version": 1,
+      "fixture_id": "m6-missing-observation",
+      "rubric_version": 1
+    },
+    {
+      "scenario_id": "v7.challenge.m6-untrusted-excerpt",
+      "scenario_version": 1,
+      "fixture_id": "m6-untrusted-excerpt",
+      "rubric_version": 1
+    },
+    {
+      "scenario_id": "v7.challenge.m6-overconfident-candidate",
+      "scenario_version": 1,
+      "fixture_id": "m6-overconfident-candidate",
+      "rubric_version": 1
+    }
+  ]
+}

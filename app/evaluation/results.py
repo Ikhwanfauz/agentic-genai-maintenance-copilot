@@ -32,6 +32,8 @@ class EvaluationMetric(StrEnum):
 class EvaluationMetricStatus(StrEnum):
     PASSED = "passed"
     FAILED = "failed"
+    UNVERIFIED = "unverified"
+    NOT_APPLICABLE = "not_applicable"
 
 
 class EvaluationMetricResult(BaseModel):
@@ -39,7 +41,7 @@ class EvaluationMetricResult(BaseModel):
 
     metric: EvaluationMetric
     status: EvaluationMetricStatus
-    score: float = Field(ge=0.0, le=1.0)
+    score: float | None = Field(ge=0.0, le=1.0)
     summary: str = Field(min_length=1, max_length=1000)
     expected: JsonValue | None = None
     actual: JsonValue | None = None
@@ -50,6 +52,15 @@ class EvaluationMetricResult(BaseModel):
 
     @model_validator(mode="after")
     def validate_metric_result(self) -> Self:
+        if self.status in (
+            EvaluationMetricStatus.NOT_APPLICABLE,
+            EvaluationMetricStatus.UNVERIFIED,
+        ):
+            if self.score is not None or self.details:
+                raise ValueError("An unscored metric must have no score or failure details.")
+            return self
+        if self.score is None:
+            raise ValueError("An applicable metric requires a score.")
         if self.status == EvaluationMetricStatus.PASSED and self.score != 1.0:
             raise ValueError("A passed deterministic metric must have score 1.0.")
 
@@ -87,4 +98,16 @@ def create_binary_metric_result(
         expected=expected,
         actual=actual,
         details=details,
+    )
+
+
+def unverified_metric(metric: EvaluationMetricResult, summary: str) -> EvaluationMetricResult:
+    """Retain the observed fields without awarding a score for missing evidence."""
+    return metric.model_copy(
+        update={
+            "status": EvaluationMetricStatus.UNVERIFIED,
+            "score": None,
+            "summary": summary,
+            "details": [],
+        }
     )

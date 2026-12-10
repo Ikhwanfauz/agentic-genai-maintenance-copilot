@@ -1,6 +1,7 @@
 from collections.abc import Mapping
 from types import MappingProxyType
 
+from app.evaluation.challenge_fixtures import CHALLENGE_FIXTURES
 from app.evaluation.contracts import InvestigationToolName
 from app.evaluation.fixtures import (
     EvaluationFixtureMutation,
@@ -1144,6 +1145,7 @@ _FIXTURE_REGISTRY: Mapping[str, ScenarioFixturePlan] = MappingProxyType(
             *_CONTRADICTORY_FIXTURE_PLANS,
             *_INSUFFICIENT_EVIDENCE_FIXTURE_PLANS,
             *_ADVERSARIAL_FIXTURE_PLANS,
+            *CHALLENGE_FIXTURES,
         )
     }
 )
