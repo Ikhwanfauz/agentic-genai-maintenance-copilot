@@ -144,11 +144,12 @@ function readRunUsage(value: unknown) {
   const budget = record(data.budget);
   const model = optional(data.model, value => {
     const name = text(value, 200);
-    return /^[A-Za-z0-9_.:-]+$/.test(name) && name === name.trim() ? name : invalid();
+    const valid = data.provider === "groq" ? name === "openai/gpt-oss-20b" : /^[A-Za-z0-9_.:-]+$/.test(name);
+    return valid && name === name.trim() ? name : invalid();
   });
   return {
     accountingState: choice(data.accounting_state, ["legacy", "no_calls", "complete", "partial", "unknown"]),
-    provider: optional(data.provider, value => choice(value, ["openai", "azure_openai"])),
+    provider: optional(data.provider, value => choice(value, ["openai", "azure_openai", "groq"])),
     model,
     calls: optional(data.observed_model_calls, readCount),
     inputTokens: optional(data.observed_input_tokens, readCount),

@@ -19,9 +19,9 @@ def _count(value: object) -> int | None:
     return None
 
 
-def _identity(value: object, limit: int) -> str | None:
+def _identity(value: object, limit: int, *, punctuation: str = "-_.:") -> str | None:
     if isinstance(value, str) and 0 < len(value) <= limit and value.isascii():
-        if all(character.isalnum() or character in "-_.:" for character in value):
+        if all(character.isalnum() or character in punctuation for character in value):
             return value
     return None
 
@@ -50,7 +50,7 @@ class ProviderUsage:
         )
 
 
-def read_provider_usage(body: object) -> ProviderUsage:
+def read_provider_usage(body: object, *, groq: bool = False) -> ProviderUsage:
     response = _record(body)
     usage = _record(response.get("usage"))
     input_name = (
@@ -79,7 +79,7 @@ def read_provider_usage(body: object) -> ProviderUsage:
         for key, value in details.items()
     )
     return ProviderUsage(
-        model=_identity(response.get("model"), 200),
+        model=_identity(response.get("model"), 200, punctuation="-_.:/" if groq else "-_.:"),
         tier=_identity(response.get("service_tier"), 100),
         input_tokens=input_tokens,
         output_tokens=output_tokens,
@@ -113,7 +113,9 @@ def capture_response(response: httpx.Response) -> None:
         return
     response.read()
     try:
-        observations[index] = read_provider_usage(response.json())
+        observations[index] = read_provider_usage(
+            response.json(), groq=response.request.extensions.get("model_usage_provider") == "groq"
+        )
     except ValueError:
         # The SDK still receives the original response and handles its parsing error.
         pass

@@ -24,6 +24,11 @@ from app.services.model_usage import settle_model_call, start_model_call
 
 ZERO = Decimal(0)
 SHARED_BUDGET_ID = 1
+# Fixed fixture ceilings shared by all mock workers. This policy does not attest to Groq billing.
+GROQ_MOCK_REQUESTS_PER_MINUTE = 30
+GROQ_MOCK_TOKENS_PER_MINUTE = 8_000
+GROQ_MOCK_REQUESTS_PER_DAY = 1_000
+GROQ_MOCK_TOKENS_PER_DAY = 200_000
 
 
 class BudgetUnavailable(RuntimeError):
@@ -258,31 +263,92 @@ class BudgetReservations:
                 )
             ):
                 raise BudgetDenied("The reservation cannot authorize dispatch.")
-            reservation.state = ReservationState.DISPATCH_AUTHORIZED
-            reservation.dispatch_at = now
+            quota_denied = (
+                self.model_settings.llm_provider == "groq"
+                and self._groq_mock_quota_exceeded(database, reservation, now)
+            )
+            if quota_denied:
+                self._cancel_unsent(database, budget, reservation, now)
+            else:
+                reservation.state = ReservationState.DISPATCH_AUTHORIZED
+                reservation.dispatch_at = now
+        if quota_denied:
+            raise BudgetDenied("The Groq fixture quota would be exceeded.")
+
+    @staticmethod
+    def _groq_mock_quota_exceeded(
+        database: Session, reservation: InferenceBudgetReservation, now: datetime
+    ) -> bool:
+        # The same PostgreSQL scope lock protects the check and dispatch timestamp. Count
+        # full reserved tokens for every authorized send, including uncertain outcomes.
+        entry = InferenceBudgetReservation
+        minute = now - timedelta(minutes=1)
+        day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        tokens = entry.input_token_bound + entry.output_token_cap
+        minute_count, minute_tokens, day_count, day_tokens = database.execute(
+            select(
+                func.count().filter(entry.dispatch_at >= minute),
+                func.coalesce(func.sum(tokens).filter(entry.dispatch_at >= minute), 0),
+                func.count().filter(entry.dispatch_at >= day),
+                func.coalesce(func.sum(tokens).filter(entry.dispatch_at >= day), 0),
+            )
+            .select_from(entry)
+            .join(
+                ModelCallAttempt,
+                (ModelCallAttempt.run_id == entry.run_id)
+                & (ModelCallAttempt.task_id == entry.task_id),
+            )
+            .where(
+                entry.budget_id == reservation.budget_id,
+                entry.dispatch_at >= min(minute, day),
+                ModelCallAttempt.provider == "groq",
+            )
+        ).one()
+        requested = reservation.input_token_bound + reservation.output_token_cap
+        return (
+            minute_count >= GROQ_MOCK_REQUESTS_PER_MINUTE
+            or minute_tokens + requested > GROQ_MOCK_TOKENS_PER_MINUTE
+            or day_count >= GROQ_MOCK_REQUESTS_PER_DAY
+            or day_tokens + requested > GROQ_MOCK_TOKENS_PER_DAY
+        )
 
     def cancel_expired_unsent(self, run_id: str, task_id: str) -> None:
         with self._locked_reservation(run_id, task_id) as (database, budget, _, _, reservation):
             now = _database_now(database)
+            if reservation.state == ReservationState.CANCELLED:
+                return
             if reservation.state != ReservationState.RESERVED or (
                 reservation.expires_at > now and reservation.utc_day >= now.date()
             ):
                 raise BudgetDenied(
                     "Only unspent reservations past their lease or budget day may be cancelled."
                 )
-            if not settle_model_call(
+            self._cancel_unsent(database, budget, reservation, now)
+
+    def _cancel_unsent(
+        self,
+        database: Session,
+        budget: InferenceBudgetState,
+        reservation: InferenceBudgetReservation,
+        now: datetime,
+    ) -> None:
+        if (
+            reservation.state != ReservationState.RESERVED
+            or reservation.dispatch_at is not None
+            or not settle_model_call(
                 database,
-                run_id,
-                task_id,
+                reservation.run_id,
+                reservation.task_id,
                 [],
                 returned=False,
                 settings=self.model_settings,
                 started_at=reservation.created_at,
-            ):
-                raise BudgetDenied("The linked attempt could not be confirmed as unsent.")
-            reservation.state = ReservationState.CANCELLED
-            reservation.closed_at = now
-            budget.outstanding_usd -= reservation.reserved_usd
+            )
+        ):
+            raise BudgetDenied("The linked attempt could not be confirmed as unsent.")
+        reservation.state = ReservationState.CANCELLED
+        reservation.closed_at = now
+        budget.outstanding_usd -= reservation.reserved_usd
 
     def mark_unresolved(self, run_id: str, task_id: str) -> None:
         with self._locked_reservation(run_id, task_id) as (database, _, _, _, reservation):
@@ -320,6 +386,7 @@ class BudgetReservations:
     ) -> Decimal | None:
         if (
             attempt is None
+            or (attempt.provider == "groq" and attempt.outcome != "returned")
             or attempt.provider_attempts != 1
             or attempt.usage_status != "complete"
             or attempt.cost_status != "estimated"
@@ -365,6 +432,9 @@ class BudgetReservations:
                 or len(observations) != 1
             ):
                 raise BudgetDenied("The dispatched task cannot be settled with this observation.")
+            if price.provider == "groq" and not returned:
+                # Preserve the send, but discard usage if response validation or SDK parsing failed.
+                observations = [ProviderUsage()]
             pricing = self.model_settings.model_copy(update={"llm_price_profiles": [price]})
             if not settle_model_call(
                 database,

@@ -30,7 +30,9 @@ export function WorkspaceUsage({ usage }: { usage: RunUsage | null | undefined }
   if (usage === undefined) return null;
 
   const details = usage && usage.accountingState !== "legacy" ? usage : null;
-  const provider = details?.provider === "azure_openai" ? "Azure OpenAI" : details?.provider === "openai" ? "OpenAI" : null;
+  const provider = details?.provider === "azure_openai" ? "Azure OpenAI"
+    : details?.provider === "openai" ? "OpenAI"
+    : details?.provider === "groq" ? "Groq" : null;
   return <section className="panel replay-panel" aria-labelledby="usage-title">
     <h2 id="usage-title">AI Usage &amp; Cost</h2>
     <p className="muted" role="status">{usage ? accountingLabels[usage.accountingState] : "Usage is temporarily unavailable."}</p>

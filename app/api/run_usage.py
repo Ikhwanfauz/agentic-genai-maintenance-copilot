@@ -7,6 +7,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.api.auth import visible_run_conditions
+from app.llm.groq_wire import GROQ_MODEL
 from app.models.agent_log import AgentRun
 from app.models.enums import AgentRunStatus
 from app.models.inference_budget import InferenceBudgetReservation, ReservationState
@@ -124,10 +125,15 @@ def _projection(rows: Sequence[Row]) -> RunUsage:
             cost_state = "unpriced"
 
     provider = _consistent_identity(row.provider for row in possible)
+    model = _consistent_identity(row.reported_model for row in possible)
+    if (provider == "groq" and model != GROQ_MODEL) or (model == GROQ_MODEL and provider != "groq"):
+        model = None
     return RunUsage(
         accounting_state=accounting_state,
-        provider=cast(Provider, provider) if provider in {"openai", "azure_openai"} else None,
-        model=_consistent_identity(row.reported_model for row in possible),
+        provider=cast(Provider, provider)
+        if provider in {"openai", "azure_openai", "groq"}
+        else None,
+        model=model,
         observed_model_calls=len(observed) if observed else None,
         observed_input_tokens=input_tokens,
         observed_output_tokens=output_tokens,

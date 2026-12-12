@@ -5,6 +5,7 @@ from threading import Lock
 
 import httpx
 from langchain_core.runnables import Runnable, RunnableLambda
+from langchain_core.utils.function_calling import convert_to_openai_tool
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
@@ -49,7 +50,6 @@ def open_agent_runtime(
         pool_pre_ping=True,
     )
 
-    guard = GuardedInference(resolved_settings, session_factory, fixture_transport)
     model_client: httpx.Client | None = None
     try:
         vector_client = SQLVectorStore(vector_engine)
@@ -61,6 +61,16 @@ def open_agent_runtime(
                 embedding_provider=embedding_provider,
                 engineering_docs_collection=resolved_settings.engineering_docs_collection,
             )
+        )
+        guard = GuardedInference(
+            resolved_settings,
+            session_factory,
+            fixture_transport,
+            groq_tools=(
+                tuple(convert_to_openai_tool(tool) for tool in tools)
+                if resolved_settings.llm_provider == "groq"
+                else ()
+            ),
         )
 
         model_lock = Lock()

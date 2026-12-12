@@ -17,7 +17,7 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from app.rag.embeddings import MINILM_MODEL
 from app.schemas.inference_budget import BudgetPolicy, GuardedInferenceProfile
-from app.schemas.model_usage import PriceProfile
+from app.schemas.model_usage import PriceProfile, Provider
 
 _INFERENCE_CONFIG = {
     "llm_price_profiles": TypeAdapter(list[PriceProfile]),
@@ -52,7 +52,7 @@ class Settings(BaseSettings):
     embedding_onnx_directory: Path | None = None
     engineering_docs_collection: str = "engineering_docs"
 
-    llm_provider: Literal["openai", "azure_openai"] = "openai"
+    llm_provider: Provider = "openai"
     llm_model: str = "gpt-5.4-mini"
     llm_reasoning_effort: Literal["none", "low", "medium", "high"] = "low"
     llm_timeout_seconds: float = Field(default=30.0, gt=0)
@@ -62,6 +62,7 @@ class Settings(BaseSettings):
     llm_guarded_profile: Annotated[GuardedInferenceProfile | None, NoDecode] = None
 
     openai_api_key: SecretStr | None = None
+    groq_api_key: SecretStr | None = None
 
     azure_openai_api_key: SecretStr | None = None
     azure_openai_endpoint: str | None = None

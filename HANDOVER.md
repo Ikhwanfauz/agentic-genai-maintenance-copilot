@@ -3559,3 +3559,144 @@ files before loading weights and records their hashes in the manifest.
 still emits tracing and deprecation warnings. Reproducibility was verified
 on the locked platform and snapshot. Hosted limits and operation remain
 unverified. Existing images, databases and indexes were preserved. RM0 spent.
+
+## M7.2B — Offline Groq adapter | 2026-12-12
+
+Baseline `7ac166aa4d658868c330afa20f2117fc625af9e3` on `upgrade/v2`.
+The adapter requires an explicitly selected Groq provider, the exact
+`openai/gpt-oss-20b` model, a test-only secret, a dated synthetic price
+profile, an approved budget and a guarded HTTPX mock transport. The
+OpenAI default is unchanged. A normal application startup cannot
+initialize Groq inference. The final synchronous transport verifies the
+exact HTTPS request, typed payload, stage, model and caps before any
+fixture dispatch. SDK retries, redirects, asynchronous dispatch,
+streaming and fallback are disabled on this path.
+
+- The actual ChatOpenAI request binds the four existing local tools in
+  the investigation phase and the strict, nested Pydantic diagnosis
+  schema in synthesis. They travel in separate requests. PostgreSQL
+  fixtures exercised all four tools. Wrong-asset evidence was excluded.
+  Fabricated citations, missing engineering evidence and a mismatched
+  diagnosis asset each abstained. Only the grounded scenario created a
+  work-order proposal awaiting approval.
+- M5 records the Groq model identity and supported token details.
+  Missing or contradictory usage and post-dispatch connection loss
+  retain unresolved exposure. Estimated costs use positive synthetic
+  prices. The owner-only detail projection and frontend accept the
+  exact Groq model identifier. Supervisor access to another owner's
+  investigation omits usage.
+- The existing PostgreSQL budget lock serializes quota admission and
+  one-use authorization. Mock ceilings are 30 requests and 8,000
+  reserved tokens per rolling minute, and 1,000 requests and 200,000
+  reserved tokens per UTC day. Two-worker tests exercised both requests
+  and tokens at each boundary and denied reuse of consumed authorization.
+  A 429 with valid integer `Retry-After` can provide advisory text.
+  The adapter does not resend or maintain a durable provider cooldown.
+- A fresh runtime recovered and finalized a committed Supervisor
+  approval from the Groq investigation's PostgreSQL checkpoint
+  without inference credentials. The identical decision returned
+  the completed receipt. The audit principal and attempt count stayed
+  unchanged. No application schema migration was added.
+
+### Verification
+
+- Network-isolated Linux, cached runtime, existing migrations through
+  `2ad6f90ce481`, fresh PostgreSQL scratch databases. Running
+  `python -m pytest -q -p no:cacheprovider -rs tests/test_groq_offline.py`
+  passed **45** with zero failures or skips. The first integration
+  attempts caught incomplete synthetic diagnosis data and an API schema
+  that rejected the slash-delimited model ID. The corrected suite
+  passed on a fresh scratch database. An initial pytest traceback
+  exposed the disposable diagnostic database credential in fixture
+  output. Later diagnostic output was redacted before display. The
+  credential was scoped to the removed, network-isolated cluster.
+- `tests/test_m5_guarded_inference.py` passed **32** and
+  `tests/test_m5_budget_postgres.py` passed **2**, with zero failures
+  or skips. The former includes PostgreSQL approval recovery without
+  inference and direct OpenAI and Azure mock wire checks. Automatic
+  sandbox review declined the separate standalone M3 command because
+  its target used the V2-test database name. The command did not run.
+- The network-disabled offline suite passed **120** with zero failures
+  or skips across `test_llm_provider.py`, `test_model_usage.py`,
+  `test_agent_runtime.py`, `test_m5_run_usage_api.py`,
+  `test_m4d_approval_availability.py`, `test_agent_approval_graph.py`,
+  `test_agent_grounding.py`, `test_grounded_investigation_scenarios.py`,
+  `test_evaluation_m6_scoring.py` and `test_evaluation_m6_challenge.py`.
+  The authenticated API module passed **17** in a subsequent rerun,
+  including its new Groq isolation case.
+- `node --test --test-reporter=dot tests/*.test.ts` passed **49** with
+  zero failures or skips, including the public guided replay. Frontend
+  TypeScript `--noEmit --incremental false`, Ruff lint and formatting,
+  and `git diff --check` passed.
+- The diagnostic PostgreSQL container and volume used a private network
+  namespace with no published ports. Cleanup checked the exact container
+  and volume, all seven scratch database names and OIDs, and the absence
+  of other consumers. It removed the diagnostic resources and confirmed
+  none remained under the diagnostic label.
+
+Files changed in this batch are `app/agent/runtime.py`,
+`app/api/run_usage.py`, `app/core/config.py`, `app/llm/groq_wire.py`,
+`app/llm/provider.py`, `app/llm/usage.py`, `app/schemas/model_usage.py`,
+`app/schemas/run_usage.py`, `app/services/guarded_inference.py`,
+`app/services/inference_budget.py`, `frontend/components/workspace-usage.tsx`,
+`frontend/lib/workspace-contract.ts`, `frontend/tests/workspace-usage.test.ts`,
+`tests/test_groq_offline.py`, `tests/test_m5_run_usage_api.py` and this
+handover.
+
+**PASS for the mock-only scope, pending owner review.** RM0 spent.
+Live Groq acceptance of the exact SDK payload and full schema, actual
+service-tier and usage responses, account limits, provider retry
+behavior and deployment compatibility remain unverified. Live
+verification and any hosted dispatch design require separate approval.
+
+## M7.2B.2 — Groq response and settlement hotfix | 2026-12-12
+
+Baseline `7ac166aa4d658868c330afa20f2117fc625af9e3` on `upgrade/v2`.
+The hotfix modifies `app/services/guarded_inference.py`,
+`app/services/inference_budget.py` and `tests/test_groq_offline.py`.
+The earlier M7.2B changes remain unstaged.
+
+- Before the fix, an HTTP 201 response carrying two tool calls
+  bypassed response validation. HTTP 429 and 503 responses with
+  complete usage incorrectly rated uncertain attempts and released
+  their reservations. The three targeted pre-fix cases reproduced
+  the defects.
+- The Groq transport now requires HTTP 200, the expected model and
+  response envelope, and the authorized stage's reply shape before
+  returning a response to the SDK. The SDK still validates the
+  structured diagnosis before the workflow receives it. A failed
+  Groq response or SDK parse preserves one outgoing observation
+  with unknown usage and unresolved exposure. The automatic rating
+  path also rejects stored Groq attempts whose outcome is uncertain.
+  OpenAI and Azure settlement retain their existing behavior.
+- A Groq quota denial cancels a provably unsent reservation and
+  records the zero-send attempt inside the same transaction and
+  lock used to authorize dispatch. Concurrent authorization of that
+  task is denied after cancellation. Repeat cancellation cannot
+  release funds again. Dispatch-authorized and unresolved records
+  require authoritative settlement or verified reconciliation. A
+  crash before authorization still leaves its reservation eligible
+  for the guarded expired-unsent transition. No background cleanup
+  or migration was added.
+- With existing migrations applied only to uniquely named scratch
+  databases, `pytest` passed **52** Groq tests, **32** M5 guarded
+  inference tests, **2** M5 budget tests and **2** M5 PostgreSQL usage
+  tests. A separate network-disabled run passed **121** focused
+  API, provider, approval, grounding and M6 tests. The post-fix
+  batches had zero failures or skips. Groq and M5 exercised M3
+  checkpoint recovery and Supervisor attribution. The standalone
+  M3 fixture still requires the fixed V2-test database name and was
+  left blocked rather than retargeted.
+- Scoped Ruff lint, repository formatting and Git whitespace checks
+  passed. Bare repository lint classified Alembic as first-party
+  because of an empty local directory left by an earlier Docker
+  mount. Repository lint passed with Alembic classified explicitly
+  as third-party. No migration sources were changed.
+- Cleanup verified and removed the diagnostic PostgreSQL container,
+  its sole volume and all five scratch database OIDs. The companion
+  test containers were ephemeral. The namespace had no published
+  ports or external network, and diagnostics redacted credentials.
+
+**PASS for the scoped mock-only hotfix, pending owner review.** RM0
+spent. Live provider compatibility and Free-only billing safeguards
+remain separate approval gates.

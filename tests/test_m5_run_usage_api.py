@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.api.routes import agent
 from app.api.run_usage import read_run_usage
 from app.core.config import Settings
+from app.llm.groq_wire import GROQ_MODEL
 from app.models.agent_log import AgentRun
 from app.models.inference_budget import (
     InferenceBudgetDay,
@@ -192,6 +193,29 @@ def test_owner_only_exact_projection_and_history(usage_api):
         response = client.get("/agent/runs/own", headers=headers)
         assert response.status_code == expected and "usage" not in response.json()
     assert len(queries) == 3
+
+
+def test_groq_usage_label_and_cost_are_owner_only(usage_api):
+    client, token, engine, queries = usage_api
+    with Session(engine) as database, database.begin():
+        database.add(
+            attempt(
+                provider="groq",
+                deployment=None,
+                configured_model=GROQ_MODEL,
+                observations=[{"model": GROQ_MODEL}],
+            )
+        )
+
+    response = client.get("/agent/runs/own", headers=token())
+    assert response.status_code == 200 and response.headers["Cache-Control"] == "no-store"
+    assert response.json()["usage"]["provider"] == "groq"
+    assert response.json()["usage"]["model"] == GROQ_MODEL
+    assert response.json()["usage"]["estimated_cost_usd"] == "0.000000000003"
+    review = client.get("/agent/runs/own", headers=token(sub="supervisor"))
+    assert review.status_code == 200 and "usage" not in review.json()
+    assert client.get("/agent/runs/own", headers=token(sub="peer")).status_code == 404
+    assert len(queries) == 1
 
 
 @pytest.mark.parametrize("sync", ["pending", "blocked"])

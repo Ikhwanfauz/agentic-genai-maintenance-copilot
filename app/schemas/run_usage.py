@@ -25,7 +25,9 @@ class RunUsage(BaseModel):
 
     accounting_state: Literal["legacy", "no_calls", "complete", "partial", "unknown"]
     provider: Provider | None = None
-    model: str | None = Field(default=None, max_length=200, pattern=r"^[a-zA-Z0-9_.:-]+$")
+    model: str | None = Field(
+        default=None, max_length=200, pattern=r"^(?:[a-zA-Z0-9_.:-]+|openai/gpt-oss-20b)$"
+    )
     observed_model_calls: Count | None = None
     observed_input_tokens: Count | None = None
     observed_output_tokens: Count | None = None

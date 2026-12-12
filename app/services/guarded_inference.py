@@ -12,6 +12,13 @@ from langgraph.runtime import get_runtime
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
+from app.llm.groq_wire import (
+    GROQ_CHAT_URL,
+    GROQ_MODEL,
+    GROQ_REASONING,
+    GROQ_TIER,
+    diagnosis_response_format,
+)
 from app.llm.provider import _build_azure_v1_base_url
 from app.llm.usage import MILLION, ProviderUsage, capture_request, captured_usage
 from app.schemas.inference_budget import GuardedInferenceProfile, ReservationRequest
@@ -43,6 +50,8 @@ class _Task:
     profile: GuardedInferenceProfile
     price: PriceProfile
     dispatched: bool = False
+    rate_limited: bool = False
+    retry_after: int | None = None
 
 
 class GuardedInference(httpx.BaseTransport):
@@ -53,10 +62,13 @@ class GuardedInference(httpx.BaseTransport):
         settings: Settings,
         sessions: Callable[[], Session],
         fixture_transport: httpx.MockTransport | None = None,
+        *,
+        groq_tools: tuple[dict, ...] = (),
     ) -> None:
         self.settings = settings
         self.budget = BudgetReservations(sessions, settings.llm_budget_policy, settings)
         self.fixture_transport = fixture_transport
+        self.groq_tools = groq_tools
         self._task: ContextVar[_Task | None] = ContextVar("guarded_inference_task", default=None)
 
     def approved(self) -> tuple[GuardedInferenceProfile, PriceProfile]:
@@ -86,6 +98,14 @@ class GuardedInference(httpx.BaseTransport):
             or not price.effective_on <= today <= profile.approval_through
             or price.model != settings.llm_model
             or (
+                settings.llm_provider == "groq"
+                and (
+                    price.tier != GROQ_TIER
+                    or not price.version.startswith("synthetic-")
+                    or settings.llm_reasoning_effort not in GROQ_REASONING
+                )
+            )
+            or (
                 settings.llm_provider == "azure_openai"
                 and (
                     price.deployment,
@@ -110,6 +130,10 @@ class GuardedInference(httpx.BaseTransport):
     def _request_identity(self) -> tuple[httpx.URL, str]:
         if self.settings.llm_provider == "openai":
             return OPENAI_CHAT, self.settings.llm_model
+        if self.settings.llm_provider == "groq":
+            if self.settings.llm_model != GROQ_MODEL:
+                raise BudgetUnavailable("The Groq model is outside the fixture allowlist.")
+            return httpx.URL(GROQ_CHAT_URL), GROQ_MODEL
         deployment = self.settings.azure_openai_deployment
         try:
             endpoint = httpx.URL(self.settings.azure_openai_endpoint or "")
@@ -151,6 +175,15 @@ class GuardedInference(httpx.BaseTransport):
                     error.add_note(
                         "Budget settlement could not be confirmed; its hold remains recorded."
                     )
+                if self.settings.llm_provider == "groq":
+                    if task.rate_limited:
+                        advice = (
+                            f" Retry after {task.retry_after} seconds."
+                            if task.retry_after is not None
+                            else ""
+                        )
+                        raise BudgetDenied("Groq fixture rate limit reached." + advice) from None
+                    raise BudgetDenied("Groq fixture inference failed safely.") from None
             raise
         else:
             if not task.dispatched or self._complete(task, observations, returned=True):
@@ -175,6 +208,7 @@ class GuardedInference(httpx.BaseTransport):
             task is None
             or task.dispatched
             or not isinstance(self.fixture_transport, httpx.MockTransport)
+            or self.settings.app_env != "test"
         ):
             raise BudgetDenied(
                 "There is no unused guarded dispatch authorization for this request."
@@ -192,7 +226,10 @@ class GuardedInference(httpx.BaseTransport):
             payload = json.loads(request.content)
         except (ValueError, UnicodeError) as error:
             raise BudgetDenied("The final model request is not valid JSON.") from error
-        if not _allowed_chat(payload, model, task):
+        groq = self.settings.llm_provider == "groq"
+        if not _allowed_chat(payload, model, task, groq=groq) or (
+            groq and not self._allowed_groq_stage(payload, task)
+        ):
             raise BudgetDenied(
                 "The final model request does not match its approved model or token limits."
             )
@@ -231,15 +268,51 @@ class GuardedInference(httpx.BaseTransport):
         )
         task.dispatched = True
         capture_request(request)
-        return self.fixture_transport.handle_request(request)
+        if groq:
+            request.extensions["model_usage_provider"] = "groq"
+        response = self.fixture_transport.handle_request(request)
+        if groq:
+            if response.status_code == 429:
+                task.rate_limited = True
+                value = response.headers.get("retry-after", "")
+                if value.isascii() and value.isdecimal() and len(value) <= 5:
+                    seconds = int(value)
+                    task.retry_after = seconds if seconds <= 86_400 else None
+            if response.status_code != 200 or not _valid_groq_reply(
+                response, task.purpose, self.groq_tools
+            ):
+                response.close()
+                raise BudgetDenied("The Groq fixture response could not be safely used.")
+        return response
+
+    def _allowed_groq_stage(self, payload: dict, task: _Task) -> bool:
+        if (
+            payload.get("include_reasoning") is not False
+            or payload.get("reasoning_effort") != self.settings.llm_reasoning_effort
+            or any("name" in message for message in payload["messages"])
+        ):
+            return False
+        if task.purpose == "investigation":
+            return (
+                bool(self.groq_tools)
+                and payload.get("tools") == list(self.groq_tools)
+                and payload.get("parallel_tool_calls") is False
+                and "response_format" not in payload
+            )
+        return (
+            "tools" not in payload
+            and "parallel_tool_calls" not in payload
+            and payload.get("response_format") == diagnosis_response_format()
+        )
 
     def close(self) -> None:
         if self.fixture_transport is not None:
             self.fixture_transport.close()
 
 
-def _allowed_chat(payload: object, model: str, task: _Task) -> bool:
-    if not isinstance(payload, dict) or payload.keys() - CHAT_FIELDS:
+def _allowed_chat(payload: object, model: str, task: _Task, *, groq: bool = False) -> bool:
+    fields = CHAT_FIELDS | {"include_reasoning"} if groq else CHAT_FIELDS
+    if not isinstance(payload, dict) or payload.keys() - fields:
         return False
     cap = payload.get("max_completion_tokens")
     choices = payload.get("n", 1)
@@ -268,6 +341,51 @@ def _allowed_chat(payload: object, model: str, task: _Task) -> bool:
             and response_format.get("type") == "json_schema"
         )
     )
+
+
+def _valid_groq_reply(response: httpx.Response, purpose: Purpose, tools: tuple[dict, ...]) -> bool:
+    try:
+        response.read()
+        body = response.json()
+        if body["model"] != GROQ_MODEL or body["object"] != "chat.completion":
+            return False
+        choices = body["choices"]
+        if not isinstance(choices, list) or len(choices) != 1:
+            return False
+        choice = choices[0]
+        message = choice["message"]
+        calls = message.get("tool_calls")
+        if message.get("role") != "assistant" or any(
+            message.get(key)
+            for key in (
+                "refusal",
+                "reasoning",
+                "reasoning_content",
+                "executed_tools",
+                "function_call",
+            )
+        ):
+            return False
+        if choice["finish_reason"] == "stop":
+            return calls in (None, []) and isinstance(message.get("content"), str)
+        if (
+            purpose != "investigation"
+            or choice["finish_reason"] != "tool_calls"
+            or not isinstance(calls, list)
+            or len(calls) != 1
+        ):
+            return False
+        call = calls[0]
+        function = call["function"]
+        return (
+            call["type"] == "function"
+            and isinstance(call["id"], str)
+            and bool(call["id"])
+            and function["name"] in {tool["function"]["name"] for tool in tools}
+            and isinstance(json.loads(function["arguments"]), dict)
+        )
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return False
 
 
 def _text_message(message: object) -> bool:

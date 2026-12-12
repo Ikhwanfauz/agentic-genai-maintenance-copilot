@@ -48,6 +48,14 @@ test("partial, unknown, unpriced, legacy and unresolved amounts retain their wir
   }
 });
 
+test("Groq identity preserves the model and unknown cost", () => {
+  const usage = readRunDetail({ ...full, usage: { ...complete, provider: "groq",
+    model: "openai/gpt-oss-20b", cost_state: "unknown", estimated_cost_usd: null } }, runId).usage;
+  assert.equal(usage?.provider, "groq");
+  assert.equal(usage?.model, "openai/gpt-oss-20b");
+  assert.equal(usage?.estimate, null);
+});
+
 test("omitted, unavailable or malformed usage cannot break an authorized decision view", () => {
   const review = readRunDetail(full, runId);
   assert.equal(Object.hasOwn(review, "usage"), false);
