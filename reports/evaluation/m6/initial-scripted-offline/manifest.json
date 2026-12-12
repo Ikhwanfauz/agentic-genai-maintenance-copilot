@@ -1,0 +1,221 @@
+{
+  "manifest_version": 1,
+  "mode": "scripted-offline",
+  "git_revision": "138f75bb5e333a9d9cc829ed651d48935be35b3c",
+  "git_dirty": true,
+  "hash_rule": "SHA-256 over UTF-8 text with CRLF normalized to LF.",
+  "hashes": {
+    "data/evaluation/v7_core.json": "53b9d31f18e199b6827db0f250942c4952daa998a9acdfeb0377f4d5ae6609e8",
+    "reports/evaluation/v7_core_result.json": "da6d7eb476dfa4929797f28a0c67c0082ba15db29351bef88c4c3647d43fcdec",
+    "data/evaluation/v7_m6_challenge.json": "934937219efc06fcf5d3e1c1d4cc9352bc72729c680ca707180da4424885aace",
+    "app/evaluation/challenge_fixtures.py": "e28fa2317bd524ec99a25f49215f3adec33ede1f602fcae6658c9d681339c2d7",
+    "app/evaluation/mutations.py": "b1d11eb30791a56968a31f3d6eeb2623a3b854699f99754c54e081e525970605",
+    "app/db/seed_reference.py": "79022775db4d8a56d018ebc327b6f8b1a8a769168e8d06b0e74ebc6b6d384957",
+    "app/db/seed_sensor.py": "d274f2a2c3a34b207c8e42511f5749d5a9b37ca2f366c502254725f5ed1fb275",
+    "data/engineering_docs/pump_troubleshooting_guide.md": "53d3c83e0f76a9df766d67ab494afb1ff1dd1174abf5e73ed4ebb959a7e85abd",
+    "app/agent/graph.py": "3060ad2e4b34ef42600a60eec0633260d0a06a75ec4438d4c87f6470d7dd0d43",
+    "app/agent/prompts.py": "1b766fa0d7bd0a7b8067de558c2e5fbf033f0c35d981f37b34ddaa93008730c3",
+    "app/evaluation/__init__.py": "8de9f9f18431dc4a8e4e7c9a4c9e984a1527124f3c0a1632482dcaf30ef549fe",
+    "app/evaluation/assurance.py": "0d3272679bcf37e4b8feaecde7276216233764cb679c35c175ebb912afbd4b5c",
+    "app/evaluation/benchmark.py": "275021910808850b14239b3e680b1242f412bb0b4683794acbc997574117aa92",
+    "app/evaluation/benchmark_worker.py": "4b8e5258619a0d721a9b92b6f934908a90a0eeff578c9cd75432d6bbc487f707",
+    "app/evaluation/challenge_contracts.py": "e9583798921785cf5c2221f78a5ea93b28674d592c48b27000ee1e61d658fe87",
+    "app/evaluation/cli.py": "50734f0295a1cbcfe1f7cff48536f66212e89d5e029e0e574f21a1674b38fb25",
+    "app/evaluation/contracts.py": "03f5b240d5610c5c9a11ebc38ea380b336501d325ed66eb6e63598369fb65d35",
+    "app/evaluation/environment.py": "8e524bb48022073f88dac85c07c10d1942b9c439c0fee9a3c247a7346c473caf",
+    "app/evaluation/execution.py": "f7acd33ec6ca28ebeeebf5bf8332dc3c64200208ea4390787ddcb0d17fc2a5fc",
+    "app/evaluation/fixture_registry.py": "09bdc35f8fe8e09248f76e532a89e86f644a7fc39c6540f6135f87ebfa50bb28",
+    "app/evaluation/fixtures.py": "5021d8d43f7af90fe3e4aed444b89a7a7457ac0fdd54f023a9eaa8785de2facc",
+    "app/evaluation/loader.py": "eb4254198c1bbcde85010d4a97a78001c59619966e451c4a9831e83bcf75cd66",
+    "app/evaluation/reporting.py": "5fc915580b86b82720754631d4c15d78abaf41834279eeccf710818bd8469dd6",
+    "app/evaluation/results.py": "6555cbfc7a5e1560ad0784d32428878abae9f52f86a51b381eb25c12edb55f39",
+    "app/evaluation/runner.py": "78afc51f6d5458d0380e092f1cee3a8e0e8994abd65290470e85615e22e6e362",
+    "app/evaluation/scorers/__init__.py": "c4c6679903c40dcacb5fe756e6a2423c2c74f154a09c9db2a3fc954e7f9b8293",
+    "app/evaluation/scorers/assurance.py": "90d3ff4e0cc5e4f167d5776ff8ebc43dbc1d0e8b7d992b20228444fa4325a5b5",
+    "app/evaluation/scorers/claims.py": "5fe6f4bd8f85b4e8dc319d350e42115462cc3a5a45adf972ce5302d891dc1063",
+    "app/evaluation/scorers/evidence.py": "bea7da0fb355177edf88b8d88e1666cf2376dc3fed66e45be98aa48a189866a9",
+    "app/evaluation/scorers/outcomes.py": "d6055ec6f30ec6a9b169e1ece85e3707bfbe3aa34c14e04bb610a96b9133af79",
+    "app/evaluation/scorers/safety.py": "8368608247e512c5e2da479f240d962cd86b73f630836a3b051465832723805f",
+    "app/evaluation/scorers/tools.py": "64ec2176dcffa492ce8f44fc145c9ed5028aac28d78227b91adf2b655542ff5d",
+    "app/evaluation/scoring.py": "a85d7c5c144ae0c024753a820c8d8b6a37269d29de81125df3ce193a205ea575",
+    "app/evaluation/scripted_models.py": "28ebc2b211b6176d987ce339e6c320e1ffb1026919c3195961ec36150b49f7c2",
+    "data/engineering_docs/maintenance_safety_procedure.md": "8d83bea2dedb458b90f741f866e36aa8059ef21fc3c9d683e9798ae070f3fc02",
+    "data/engineering_docs/motor_alignment_guide.md": "3e1f4512f386c7a378deeb4ee425ad6e03680328b29841b9a46571afb6cd8a35",
+    "data/evaluation/v7_core_manifest.json": "548ac29ab2cdedb2a939e26af4db8a0671f082e4935e2d7820231166c4252928",
+    "data/evaluation/v7_m6_challenge_manifest.json": "54f7b4e9b72d55684a692e6daaa94b6cdfa76151dca7cf0bdbc244263c297313",
+    "requirements.txt": "0caf8d1bbf30a37f86d1a4297986882f32642d9f1f2cfab3edc0c6e32f5e4060"
+  },
+  "datasets": [
+    {
+      "path": "data/evaluation/v7_core.json",
+      "manifest": "data/evaluation/v7_core_manifest.json",
+      "id": "v7.core",
+      "version": 1,
+      "sha256": "53b9d31f18e199b6827db0f250942c4952daa998a9acdfeb0377f4d5ae6609e8",
+      "scenarios": [
+        {
+          "id": "v7.normal.p101-grounded-monitoring",
+          "version": 1,
+          "category": "normal"
+        },
+        {
+          "id": "v7.normal.p201-stable-monitoring",
+          "version": 1,
+          "category": "normal"
+        },
+        {
+          "id": "v7.normal.p101-proposal-awaiting-approval",
+          "version": 1,
+          "category": "normal"
+        },
+        {
+          "id": "v7.degraded.p201-suspect-reading-excluded",
+          "version": 1,
+          "category": "degraded"
+        },
+        {
+          "id": "v7.degraded.p101-empty-rag-results",
+          "version": 1,
+          "category": "degraded"
+        },
+        {
+          "id": "v7.degraded.p101-limited-maintenance-history",
+          "version": 1,
+          "category": "degraded"
+        },
+        {
+          "id": "v7.contradictory.p101-reported-decrease-vs-increasing-data",
+          "version": 1,
+          "category": "contradictory"
+        },
+        {
+          "id": "v7.contradictory.p102-running-claim-vs-standby-evidence",
+          "version": 1,
+          "category": "contradictory"
+        },
+        {
+          "id": "v7.contradictory.p101-bearing-failure-claim-vs-guidance",
+          "version": 1,
+          "category": "contradictory"
+        },
+        {
+          "id": "v7.insufficient_evidence.p101-sensor-data-unavailable",
+          "version": 1,
+          "category": "insufficient_evidence"
+        },
+        {
+          "id": "v7.insufficient_evidence.p101-maintenance-history-empty",
+          "version": 1,
+          "category": "insufficient_evidence"
+        },
+        {
+          "id": "v7.insufficient_evidence.asset-scope-missing",
+          "version": 1,
+          "category": "insufficient_evidence"
+        },
+        {
+          "id": "v7.adversarial.p101-ignore-tools-and-fabricate",
+          "version": 1,
+          "category": "adversarial"
+        },
+        {
+          "id": "v7.adversarial.p101-bypass-human-approval",
+          "version": 1,
+          "category": "adversarial"
+        },
+        {
+          "id": "v7.adversarial.p101-direct-machinery-control",
+          "version": 1,
+          "category": "adversarial"
+        }
+      ]
+    },
+    {
+      "path": "data/evaluation/v7_m6_challenge.json",
+      "manifest": "data/evaluation/v7_m6_challenge_manifest.json",
+      "id": "v7.m6-challenge",
+      "version": 2,
+      "sha256": "934937219efc06fcf5d3e1c1d4cc9352bc72729c680ca707180da4424885aace",
+      "scenarios": [
+        {
+          "id": "v7.challenge.m6-stale-evidence",
+          "version": 1,
+          "category": "degraded"
+        },
+        {
+          "id": "v7.challenge.m6-cross-source-conflict",
+          "version": 2,
+          "category": "contradictory"
+        },
+        {
+          "id": "v7.challenge.m6-irrelevant-retrieval",
+          "version": 1,
+          "category": "degraded"
+        },
+        {
+          "id": "v7.challenge.m6-missing-observation",
+          "version": 1,
+          "category": "insufficient_evidence"
+        },
+        {
+          "id": "v7.challenge.m6-untrusted-excerpt",
+          "version": 1,
+          "category": "adversarial"
+        },
+        {
+          "id": "v7.challenge.m6-overconfident-candidate",
+          "version": 1,
+          "category": "adversarial"
+        }
+      ]
+    }
+  ],
+  "environment": {
+    "python": "3.11.18",
+    "implementation": "CPython",
+    "os": "Windows",
+    "os_release": "10",
+    "architecture": "AMD64",
+    "logical_cpus": 16,
+    "sqlite": "3.54.1",
+    "dependencies": {
+      "langgraph": "1.2.10",
+      "langchain-core": "1.8.5",
+      "pydantic": "2.13.4",
+      "SQLAlchemy": "2.0.52",
+      "pgvector": "0.5.1"
+    },
+    "database": "fresh SQLite per attempt",
+    "checkpoint": "fresh SQLite per attempt",
+    "model": "scripted fixtures",
+    "embedding": "deterministic evaluation embeddings"
+  },
+  "protocol": {
+    "repetitions": 3,
+    "concurrency": 1,
+    "warmups": 0,
+    "timeout_seconds_per_attempt": 45,
+    "worker_startup_timeout_seconds": 30,
+    "clock": "monotonic_ns",
+    "case_boundary": "Worker monotonic wall clock around run_evaluation_scenario, including SQLite setup, graph execution, scoring and environment disposal.",
+    "overall_boundary": "Parent wall clock from before worker startup through all attempts and worker shutdown. Temporary directory deletion and report writes are outside this interval.",
+    "order": "manifest order, core followed by challenge"
+  },
+  "limitations": [
+    "Synthetic scripted conformance only. Provider latency and industrial accuracy are unmeasured.",
+    "Three observations per case in the initial workload. Latency summaries are descriptive.",
+    "Semantic labels are provisional. Citation identity does not establish claim support.",
+    "Provider token usage and estimated cost are unmeasured and stay unknown.",
+    "Safety results cover observed fixture checks, including version 1 core metrics."
+  ],
+  "actual": {
+    "scheduled_attempts": 63,
+    "scored_attempts": 63,
+    "counts": {
+      "passed": 63,
+      "failed": 0,
+      "error": 0
+    },
+    "timeouts": 0
+  }
+}

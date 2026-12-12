@@ -1,22 +1,22 @@
-name: maintenance-copilot
+name: maintenance-copilot-v2-test
 
 services:
   postgres:
     image: pgvector/pgvector:0.8.7-pg17-trixie
     environment:
-      POSTGRES_DB: maintenance_copilot
-      POSTGRES_USER: maintenance
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: maintenance_copilot_v2_test
+      POSTGRES_USER: maintenance_v2_test
+      POSTGRES_PASSWORD: ${V2_TEST_POSTGRES_PASSWORD:?Set V2_TEST_POSTGRES_PASSWORD}
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:15432:5432"
     volumes:
-      - maintenance-postgres-data:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U maintenance -d maintenance_copilot" ]
+      test: [ "CMD", "pg_isready", "-U", "maintenance_v2_test", "-d", "maintenance_copilot_v2_test" ]
       interval: 5s
       timeout: 5s
       retries: 10
     restart: unless-stopped
 
 volumes:
-  maintenance-postgres-data:
+  pgdata:

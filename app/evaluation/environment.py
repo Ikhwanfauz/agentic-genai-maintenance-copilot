@@ -179,8 +179,9 @@ def open_evaluation_scenario_environment(
     database_path = working_directory / "evaluation.sqlite"
     checkpoint_path = working_directory / "checkpoints.sqlite"
 
-    if database_path.exists():
-        raise FileExistsError(f"Evaluation database already exists: {database_path}")
+    for path in (database_path, checkpoint_path):
+        if path.exists():
+            raise FileExistsError(f"Evaluation database already exists: {path}")
 
     database_engine = create_database_engine(f"sqlite+pysqlite:///{database_path.as_posix()}")
     Base.metadata.create_all(database_engine)

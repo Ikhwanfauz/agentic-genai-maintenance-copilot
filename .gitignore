@@ -27,6 +27,15 @@ data/*.sqlite
 data/*.sqlite3
 data/chroma/
 logs/
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+
+# Local handover artifacts
+/.v2-backups/
+/CODEX_STARTER_PROMPT.txt
+/Maintenance_Copilot_V2_Codex_Handover_*.zip
 
 # Editors
 .vscode/

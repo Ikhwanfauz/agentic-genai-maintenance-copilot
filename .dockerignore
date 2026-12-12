@@ -25,7 +25,11 @@ data/*.sqlite3
 data/chroma/
 
 reports/
+.v2-backups/
 tests/
+frontend/
+CODEX_STARTER_PROMPT.txt
+Maintenance_Copilot_V2_Codex_Handover_*.zip
 
 .DS_Store
 Thumbs.db

@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+from app.evaluation.challenge_contracts import CHALLENGE_DATASET_ID, ChallengeDataset
 from app.evaluation.contracts import EvaluationDataset
 
 
@@ -24,4 +25,6 @@ def load_evaluation_dataset(
     if not isinstance(payload, dict):
         raise ValueError("Evaluation dataset root must be a JSON object.")
 
+    if payload.get("dataset_id") == CHALLENGE_DATASET_ID:
+        return ChallengeDataset.model_validate(payload)
     return EvaluationDataset.model_validate(payload)

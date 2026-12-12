@@ -1,0 +1,15 @@
+**
+!app/
+!app/**
+!migrations/
+!migrations/**
+!data/
+!data/engineering_docs/
+!data/engineering_docs/**
+!alembic.ini
+!requirements-hosted-linux-amd64.lock
+app/ui/
+app/mcp_server.py
+**/__pycache__/
+**/.env*
+**/*.py[cod]

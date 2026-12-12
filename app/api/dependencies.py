@@ -1,7 +1,7 @@
 import logging
 from typing import cast
 
-from fastapi import HTTPException, Request, status
+from fastapi import FastAPI, HTTPException, Request, status
 
 from app.services.agent_workflows import AgentGraph
 
@@ -18,7 +18,11 @@ def _runtime_unavailable() -> HTTPException:
 def get_agent_graph(
     request: Request,
 ) -> AgentGraph:
-    application_state = request.app.state
+    return get_application_graph(request.app)
+
+
+def get_application_graph(application: FastAPI) -> AgentGraph:
+    application_state = application.state
     graph = getattr(
         application_state,
         "agent_graph",
@@ -56,8 +60,8 @@ def get_agent_graph(
             runtime_context = runtime_factory()
             runtime = runtime_context.__enter__()
         except Exception as error:
-            logger.exception("Agent workflow runtime initialization failed")
-            raise _runtime_unavailable() from error
+            logger.error("Agent workflow runtime initialization failed (%s)", type(error).__name__)
+            raise _runtime_unavailable() from None
 
         application_state.agent_runtime_context = runtime_context
         application_state.agent_graph = runtime.graph

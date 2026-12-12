@@ -398,7 +398,7 @@ def test_start_investigation_records_graph_failure(
     assert stored_run.completed_at is not None
     assert stored_run.duration_ms == 2000
     assert stored_run.error_type == "RuntimeError"
-    assert stored_run.error_message == "Synthetic graph failure."
+    assert stored_run.error_message == "The agent workflow could not be completed."
 
 
 def test_get_agent_run_returns_persisted_completed_status(
@@ -853,4 +853,4 @@ def test_decide_agent_run_approval_keeps_run_resumable_after_graph_failure(
     assert stored_run.status == AgentRunStatus.WAITING_FOR_APPROVAL
     assert stored_run.completed_at is None
     assert stored_run.error_type == "RuntimeError"
-    assert stored_run.error_message == "Synthetic resume failure."
+    assert stored_run.error_message == "The agent workflow could not be completed."

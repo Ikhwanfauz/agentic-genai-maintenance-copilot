@@ -101,6 +101,10 @@ class AgentWorkflowStateError(AgentWorkflowServiceError):
     pass
 
 
+class ApprovalAuthorizationError(AgentWorkflowStateError):
+    pass
+
+
 class AgentWorkflowExecutionError(AgentWorkflowServiceError):
     def __init__(
         self,

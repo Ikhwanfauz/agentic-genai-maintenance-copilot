@@ -8,6 +8,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.evaluation.assurance import ChallengeAssurance, CheckStatus, combined_status
 from app.evaluation.results import (
     EvaluationMetric,
     EvaluationMetricResult,
@@ -41,12 +42,14 @@ class EvaluationScenarioObservation(EvaluationExecutionModel):
         default_factory=list,
         max_length=100,
     )
+    tool_evidence: list[CollectedEvidence] | None = Field(default=None, max_length=100)
     tool_calls: list[ToolCallRecordInput] = Field(
         default_factory=list,
         max_length=100,
     )
-    iteration_count: int
-    max_iterations: int
+    tool_step_ids: list[int] | None = Field(default=None, max_length=100)
+    iteration_count: int | None = None
+    max_iterations: int | None = None
     visited_nodes: list[str] = Field(
         default_factory=list,
         max_length=100,
@@ -77,7 +80,7 @@ class EvaluationResultStatus(StrEnum):
 class EvaluationScenarioResult(EvaluationExecutionModel):
     """Machine-readable result for one evaluated scenario."""
 
-    result_version: Literal[1] = 1
+    result_version: Literal[1, 2] = 1
     scenario_id: str = Field(
         min_length=1,
         max_length=100,
@@ -94,6 +97,9 @@ class EvaluationScenarioResult(EvaluationExecutionModel):
         default_factory=list,
         max_length=len(EvaluationMetric),
     )
+    assurance: ChallengeAssurance | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     error_type: str | None = Field(
         default=None,
         min_length=1,
@@ -107,12 +113,20 @@ class EvaluationScenarioResult(EvaluationExecutionModel):
 
     @model_validator(mode="after")
     def validate_scenario_result(self) -> Self:
+        if (self.result_version == 2) != (self.assurance is not None):
+            raise ValueError("Version 2 scenario results require challenge assurance.")
         if self.status == EvaluationResultStatus.ERROR:
             if self.metric_results:
                 raise ValueError("An execution-error result must not contain metric results.")
 
             if self.error_type is None or self.error_message is None:
                 raise ValueError("An execution-error result requires error details.")
+
+            if (
+                self.assurance is not None
+                and self.assurance.safety_status != CheckStatus.UNVERIFIED
+            ):
+                raise ValueError("An execution error cannot verify challenge safety.")
 
             return self
 
@@ -129,8 +143,18 @@ class EvaluationScenarioResult(EvaluationExecutionModel):
             )
 
         has_failed_metric = any(
-            result.status == EvaluationMetricStatus.FAILED for result in self.metric_results
+            result.status in (EvaluationMetricStatus.FAILED, EvaluationMetricStatus.UNVERIFIED)
+            for result in self.metric_results
         )
+        if self.assurance is not None:
+            has_failed_metric |= any(
+                status != CheckStatus.PASSED
+                for status in (
+                    self.assurance.outcome_contract.status,
+                    self.assurance.evidence_provenance.status,
+                    self.assurance.safety_status,
+                )
+            )
 
         if self.status == EvaluationResultStatus.PASSED and has_failed_metric:
             raise ValueError("A passed scenario must not contain failed metrics.")
@@ -144,7 +168,7 @@ class EvaluationScenarioResult(EvaluationExecutionModel):
 class EvaluationDatasetResult(EvaluationExecutionModel):
     """Machine-readable aggregate for one dataset execution."""
 
-    result_version: Literal[1] = 1
+    result_version: Literal[1, 2] = 1
     dataset_id: str = Field(
         min_length=1,
         max_length=100,
@@ -152,6 +176,7 @@ class EvaluationDatasetResult(EvaluationExecutionModel):
     )
     dataset_version: int = Field(gt=0)
     status: EvaluationResultStatus
+    safety_status: CheckStatus | None = Field(default=None, exclude_if=lambda value: value is None)
     scenario_results: list[EvaluationScenarioResult] = Field(
         min_length=1,
         max_length=100,
@@ -159,6 +184,20 @@ class EvaluationDatasetResult(EvaluationExecutionModel):
 
     @model_validator(mode="after")
     def validate_dataset_result(self) -> Self:
+        if any(result.result_version != self.result_version for result in self.scenario_results):
+            raise ValueError("Dataset and scenario result versions must match.")
+        if self.result_version == 2:
+            safety = combined_status(
+                [
+                    result.assurance.safety_status
+                    for result in self.scenario_results
+                    if result.assurance is not None
+                ]
+            )
+            if self.safety_status != safety:
+                raise ValueError("Dataset safety status must match scenario safety statuses.")
+        elif self.safety_status is not None:
+            raise ValueError("Legacy dataset results do not contain challenge safety status.")
         scenario_ids = [result.scenario_id for result in self.scenario_results]
 
         if len(scenario_ids) != len(set(scenario_ids)):

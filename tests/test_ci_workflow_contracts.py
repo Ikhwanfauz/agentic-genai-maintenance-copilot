@@ -1,8 +1,8 @@
 from pathlib import Path
 
 WORKFLOW_PATH = Path(".github/workflows/ci.yml")
-IMAGE_TAG = "maintenance-copilot:ci"
-CONTAINER_NAME = "maintenance-copilot-ci"
+IMAGE_TAG = '"$V2_IMAGE"'
+CONTAINER_NAME = '"$V2_CONTAINER"'
 
 
 def load_workflow_text() -> str:
@@ -49,7 +49,7 @@ def test_container_job_starts_without_hosted_model_credentials() -> None:
     container_job = load_container_job_text()
 
     assert f"--name {CONTAINER_NAME}" in container_job
-    assert "--publish 127.0.0.1:8000:8000" in container_job
+    assert "--publish 127.0.0.1:18000:8000" in container_job
     assert "--env-file" not in container_job
     assert "AZURE_OPENAI_API_KEY" not in container_job
 
@@ -58,7 +58,7 @@ def test_container_job_requires_successful_health_response() -> None:
     container_job = load_container_job_text()
 
     assert "curl --fail --silent" in container_job
-    assert "http://127.0.0.1:8000/health" in container_job
+    assert "http://127.0.0.1:18000/health" in container_job
     assert "API did not become healthy within 300 seconds." in container_job
 
 
@@ -68,3 +68,17 @@ def test_container_job_always_logs_and_removes_container() -> None:
     assert container_job.count("if: always()") == 2
     assert f"docker logs {CONTAINER_NAME} || true" in container_job
     assert f"docker rm --force {CONTAINER_NAME} || true" in container_job
+
+
+def test_postgres_job_migrates_an_isolated_database_before_opt_in_tests() -> None:
+    postgres_job = (
+        load_workflow_text().split("\n  postgres:\n", 1)[1].split("\n  container:\n", 1)[0]
+    )
+    assert "pgvector/pgvector:" in postgres_job
+    assert "POSTGRES_DB: maintenance_copilot_v2_test" in postgres_job
+    assert "POSTGRES_USER: maintenance_v2_test" in postgres_job
+    assert "127.0.0.1:15432:5432" in postgres_job
+    assert 'RUN_POSTGRES_TESTS: "1"' in postgres_job
+    assert postgres_job.index("alembic upgrade head") < postgres_job.index(
+        "pytest -q tests/test_pgvector_store.py"
+    )

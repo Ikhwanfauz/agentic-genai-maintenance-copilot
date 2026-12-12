@@ -6,8 +6,11 @@ from unittest.mock import Mock
 from fastapi.testclient import TestClient
 
 from app.agent.runtime import AgentRuntime
+from app.api.auth import require_principal
+from app.db.session import get_db
 from app.main import create_app
 from app.models.enums import AgentRunStatus
+from app.models.principal import Principal, PrincipalRole
 from app.schemas.agent_api import AgentRunResponse
 
 
@@ -49,6 +52,15 @@ def test_health_does_not_initialize_agent_runtime() -> None:
     runtime_factory.assert_not_called()
 
 
+def use_fixture_access(application) -> None:
+    database = Mock()
+    database.scalar.return_value = "lazy-runtime-run"
+    application.dependency_overrides[get_db] = lambda: database
+    application.dependency_overrides[require_principal] = lambda: Principal(
+        id="operator-fixture", role=PrincipalRole.OPERATOR, active=True
+    )
+
+
 def test_agent_runtime_initializes_once_and_closes_on_shutdown(
     monkeypatch,
 ) -> None:
@@ -82,6 +94,7 @@ def test_agent_runtime_initializes_once_and_closes_on_shutdown(
     application = create_app(
         runtime_factory=runtime_factory,
     )
+    use_fixture_access(application)
 
     with TestClient(application) as client:
         first_response = client.get(
@@ -125,6 +138,7 @@ def test_agent_runtime_initialization_failure_returns_503(
     application = create_app(
         runtime_factory=runtime_factory,
     )
+    use_fixture_access(application)
 
     with TestClient(application) as client:
         health_response = client.get("/health")

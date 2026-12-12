@@ -1,0 +1,8 @@
+# Resolver inputs. Install from requirements-onnx-export-linux-amd64.lock for an export.
+# Resolve alongside torch==2.11.0+cpu from the official PyTorch CPU index.
+transformers==5.24.1
+tokenizers==0.23.3
+onnx==1.20.1
+ml_dtypes==0.7.0
+numpy==2.4.6
+protobuf==7.36.2

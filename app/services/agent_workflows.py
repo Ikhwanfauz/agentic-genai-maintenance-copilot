@@ -11,6 +11,7 @@ from app.agent.state import (
     AgentStatus,
     create_initial_state,
 )
+from app.core.privacy import WORKFLOW_FAILURE, redact_text
 from app.models.agent_log import AgentRun
 from app.models.approval import Approval
 from app.models.enums import AgentRunStatus
@@ -164,7 +165,7 @@ def _validate_graph_result(
     )
 
     error_value = result.get("error")
-    error_message = str(error_value) if error_value is not None else None
+    error_message = WORKFLOW_FAILURE if error_value is not None else None
 
     public_status = _resolve_public_status(
         agent_status,
@@ -207,7 +208,7 @@ def _record_execution_failure(
         completed_at,
     )
     run.error_type = type(error).__name__
-    run.error_message = str(error)[:4000]
+    run.error_message = WORKFLOW_FAILURE
 
     _commit_run(
         database_session,
@@ -215,31 +216,52 @@ def _record_execution_failure(
     )
 
 
+def _start_still_owns_status(database: Session, run: AgentRun) -> bool:
+    if run.checkpoint_backend != "postgres":
+        return True
+    # A decision can be accepted from a durable pause before the initial HTTP
+    # request writes its final status. Only the first writer owns RUNNING.
+    database.refresh(run, with_for_update=True)
+    if run.status != AgentRunStatus.RUNNING:
+        database.rollback()
+        return False
+    return True
+
+
 def start_agent_investigation(
     database_session: Session,
     graph: AgentGraph,
     request: AgentInvestigationStartRequest,
     *,
+    owner_id: str | None = None,
+    checkpoint_backend: str | None = None,
     workflow_clock: WorkflowClock = utc_now,
     run_id_factory: RunIdFactory = generate_run_id,
     model_provider: str | None = None,
     model_name: str | None = None,
+    usage_accounting_version: int | None = None,
 ) -> AgentRunResponse:
     run_id = run_id_factory().strip()
 
     if not run_id:
         raise ValueError("The generated agent run ID must not be empty.")
 
-    thread_id = request.thread_id or run_id
+    thread_id = (
+        run_id if owner_id is not None or checkpoint_backend else request.thread_id or run_id
+    )
     started_at = _normalize_utc_timestamp(workflow_clock())
 
+    user_query = redact_text(request.user_query)
     run = AgentRun(
         id=run_id,
         thread_id=thread_id,
-        user_query=request.user_query,
+        checkpoint_backend=checkpoint_backend,
+        owner_id=owner_id,
+        user_query=user_query,
         status=AgentRunStatus.RUNNING,
         model_provider=model_provider,
         model_name=model_name,
+        usage_accounting_version=usage_accounting_version,
         started_at=started_at,
     )
     _commit_run(
@@ -248,7 +270,7 @@ def start_agent_investigation(
     )
 
     initial_state = create_initial_state(
-        request.user_query,
+        user_query,
         request.asset_code,
         max_iterations=request.max_iterations,
         run_id=run_id,
@@ -275,20 +297,17 @@ def start_agent_investigation(
         ) = _validate_graph_result(result)
     except Exception as error:
         completed_at = _normalize_utc_timestamp(workflow_clock())
-        _record_execution_failure(
-            database_session,
-            run,
-            error,
-            completed_at=completed_at,
-        )
+        if _start_still_owns_status(database_session, run):
+            _record_execution_failure(
+                database_session,
+                run,
+                error,
+                completed_at=completed_at,
+            )
         raise AgentWorkflowExecutionError(
             run_id,
             f"Agent run '{run_id}' failed during workflow execution.",
         ) from error
-
-    run.status = public_status
-    run.final_response = diagnosis.summary if diagnosis is not None else None
-    run.error_message = error_message
 
     completed_at: datetime | None = None
 
@@ -297,30 +316,28 @@ def start_agent_investigation(
         AgentRunStatus.WAITING_FOR_APPROVAL,
     }:
         completed_at = _normalize_utc_timestamp(workflow_clock())
-        run.completed_at = completed_at
-        run.duration_ms = _duration_ms(
-            started_at,
-            completed_at,
-        )
-
-    _commit_run(
-        database_session,
-        run,
-    )
+    final_response = diagnosis.summary if diagnosis is not None else None
+    if _start_still_owns_status(database_session, run):
+        run.status = public_status
+        run.final_response = final_response
+        run.error_message = error_message
+        if completed_at is not None:
+            run.completed_at = completed_at
+            run.duration_ms = _duration_ms(started_at, completed_at)
+        _commit_run(database_session, run)
 
     return AgentRunResponse(
-        run_id=run.id,
-        thread_id=run.thread_id,
-        status=run.status,
-        started_at=run.started_at,
+        run_id=run_id,
+        thread_id=thread_id,
+        status=public_status,
+        started_at=started_at,
         completed_at=completed_at,
         diagnosis=diagnosis,
         work_order_proposal=proposal,
         approval_interrupt=approval_interrupt,
         approval_decision=approval_decision,
-        final_response=run.final_response,
-        error_type=run.error_type,
-        error_message=run.error_message,
+        final_response=final_response,
+        error_message=error_message,
     )
 
 
@@ -369,6 +386,8 @@ def get_agent_run(
     database_session: Session,
     graph: AgentGraph,
     run_id: str,
+    *,
+    checkpoint_backend: str | None = None,
 ) -> AgentRunResponse:
     normalized_run_id = run_id.strip()
 
@@ -387,6 +406,9 @@ def get_agent_run(
     if run is None:
         raise AgentRunNotFoundError(normalized_run_id)
 
+    if run.checkpoint_backend != checkpoint_backend:
+        raise AgentWorkflowStateError("Run belongs to a different checkpoint backend.")
+
     checkpoint_values = _load_checkpoint_values(
         graph,
         run,
@@ -396,6 +418,7 @@ def get_agent_run(
     proposal: WorkOrderProposalOutput | None = None
     approval_interrupt: WorkOrderApprovalInterrupt | None = None
     approval_decision: WorkOrderApprovalDecisionOutput | None = None
+    public_status = run.status
 
     if checkpoint_values:
         if run.status == AgentRunStatus.FAILED:
@@ -425,7 +448,14 @@ def get_agent_run(
                 _checkpoint_error,
             ) = _validate_graph_result(checkpoint_values)
 
-            if checkpoint_status != run.status:
+            if (
+                checkpoint_backend == "postgres"
+                and run.status == AgentRunStatus.RUNNING
+                and checkpoint_status == AgentRunStatus.WAITING_FOR_APPROVAL
+            ):
+                # The pause can be durable before the start request updates SQL.
+                public_status = checkpoint_status
+            elif checkpoint_status != run.status:
                 raise AgentWorkflowStateError(
                     "Checkpoint status does not match the persisted agent-run status."
                 )
@@ -437,7 +467,7 @@ def get_agent_run(
     return AgentRunResponse(
         run_id=run.id,
         thread_id=run.thread_id,
-        status=run.status,
+        status=public_status,
         started_at=_restore_utc_timestamp(run.started_at),
         completed_at=completed_at,
         diagnosis=diagnosis,
@@ -526,7 +556,7 @@ def _record_resume_failure(
     run.completed_at = None
     run.duration_ms = None
     run.error_type = type(error).__name__
-    run.error_message = str(error)[:4000]
+    run.error_message = WORKFLOW_FAILURE
 
     _commit_run(
         database_session,
@@ -540,12 +570,16 @@ def decide_agent_run_approval(
     run_id: str,
     request: AgentApprovalDecisionRequest,
     *,
+    actor_id: str | None = None,
     workflow_clock: WorkflowClock = utc_now,
 ) -> AgentRunResponse:
     run = _load_agent_run_record(
         database_session,
         run_id,
     )
+
+    if run.checkpoint_backend is not None:
+        raise AgentWorkflowStateError("This run requires durable approval reconciliation.")
 
     if run.status != AgentRunStatus.WAITING_FOR_APPROVAL:
         raise AgentRunApprovalStateError(f"Agent run '{run.id}' is not waiting for approval.")
@@ -587,6 +621,7 @@ def decide_agent_run_approval(
         database_session,
         decision_input,
         decision_clock=workflow_clock,
+        actor_id=actor_id,
     )
     resume_payload = WorkOrderApprovalResume(
         run_id=run.id,
@@ -719,7 +754,7 @@ def _record_resume_failure(
     run.completed_at = None
     run.duration_ms = None
     run.error_type = type(error).__name__
-    run.error_message = str(error)[:4000]
+    run.error_message = WORKFLOW_FAILURE
 
     _commit_run(
         database_session,

@@ -308,7 +308,7 @@ def test_failed_model_investigation_persists_failure_observability(
     assert persisted_run.total_tokens == 0
     assert persisted_run.estimated_cost_usd == 0.0
     assert persisted_run.error_type == "RuntimeError"
-    assert persisted_run.error_message == ("Synthetic hosted-model failure.")
+    assert persisted_run.error_message == "The agent workflow could not be completed."
 
     assert [step.step_type for step in steps] == [
         AgentStepType.ROUTING,
@@ -317,5 +317,5 @@ def test_failed_model_investigation_persists_failure_observability(
     ]
     assert steps[-1].status == AgentStepStatus.FAILED
     assert steps[-1].error_type == "RuntimeError"
-    assert steps[-1].error_message == ("Synthetic hosted-model failure.")
+    assert steps[-1].error_message == "The agent workflow could not be completed."
     assert tool_call_count == 0

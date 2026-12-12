@@ -56,34 +56,27 @@ def build_seed_summary(
     )
 
 
-def validate_existing_seed(summary: SeedSummary) -> None:
-    actual_counts = {
-        "assets": summary.assets,
-        "maintenance_records": summary.maintenance_records,
-        "sensor_readings": summary.sensor_readings,
-        "work_orders": summary.work_orders,
-        "approvals": summary.approvals,
-    }
-
-    if actual_counts != EXPECTED_COUNTS:
-        raise RuntimeError(
-            "Database contains partial or unexpected seed data. "
-            f"Expected {EXPECTED_COUNTS}, received {actual_counts}."
-        )
-
-
 def seed_database(
     database_session: Session,
     reference_time: datetime,
 ) -> SeedSummary:
-    existing_asset_count = count_rows(database_session, Asset)
-
-    if existing_asset_count:
-        summary = build_seed_summary(
-            database_session,
-            seeded=False,
+    summary = build_seed_summary(database_session, seeded=False)
+    if any(
+        (
+            summary.assets,
+            summary.maintenance_records,
+            summary.sensor_readings,
+            summary.work_orders,
+            summary.approvals,
         )
-        validate_existing_seed(summary)
+    ):
+        if any(
+            getattr(summary, table) < EXPECTED_COUNTS[table]
+            for table in ("assets", "maintenance_records", "sensor_readings")
+        ):
+            raise RuntimeError(
+                "Database contains incomplete reference data. Review before seeding."
+            )
         return summary
 
     try:
@@ -96,16 +89,15 @@ def seed_database(
             assets,
             reference_time,
         )
+        database_session.flush()
+        summary = build_seed_summary(database_session, seeded=True)
+        if any(getattr(summary, table) != count for table, count in EXPECTED_COUNTS.items()):
+            raise RuntimeError("New seed data did not match the expected fixture counts.")
         database_session.commit()
     except Exception:
         database_session.rollback()
         raise
 
-    summary = build_seed_summary(
-        database_session,
-        seeded=True,
-    )
-    validate_existing_seed(summary)
     return summary
 
 

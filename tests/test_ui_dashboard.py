@@ -327,14 +327,12 @@ def test_dashboard_shell_renders_without_api_call() -> None:
 
     assert not application.exception
     assert application.title[0].value == ("Agentic GenAI Maintenance Copilot")
-    assert application.text_area[0].label == "Equipment issue"
-    assert application.selectbox[0].label == "Asset"
-    assert application.slider[0].label == ("Maximum agent iterations")
-    assert application.slider[0].value == 6
-    assert application.button[0].label == ("Start grounded investigation")
+    assert not application.text_area
+    assert not application.button
+    assert any("require sign-in" in info.value for info in application.info)
 
 
-def test_waiting_run_renders_grounded_approval_context() -> None:
+def test_waiting_run_is_not_exposed_to_anonymous_streamlit() -> None:
     application_path = Path(__file__).resolve().parents[1] / "streamlit_app.py"
     application = AppTest.from_file(
         application_path,
@@ -350,20 +348,14 @@ def test_waiting_run_renders_grounded_approval_context() -> None:
     subheader_values = {subheader.value for subheader in application.subheader}
     button_labels = {button.label for button in application.button}
 
-    assert "Current investigation" in subheader_values
-    assert "Grounded diagnosis" in subheader_values
-    assert "Proposed work order" in subheader_values
-    assert "Human decision required" in subheader_values
-
-    assert "Refresh run status" in button_labels
-    assert "Approve work order" in button_labels
-    assert "Reject work order" in button_labels
-
-    assert application.expander[0].label == ("1. Sensor Analysis: P-101:vibration")
-    assert application.code[0].value == ("sensor:P-101:vibration")
+    assert "Current investigation" not in subheader_values
+    assert "Grounded diagnosis" not in subheader_values
+    assert "Proposed work order" not in subheader_values
+    assert not button_labels
+    assert ACTIVE_RUN_STATE_KEY not in application.session_state
 
 
-def test_decided_run_renders_human_decision_boundary() -> None:
+def test_decided_run_is_not_exposed_to_anonymous_streamlit() -> None:
     application_path = Path(__file__).resolve().parents[1] / "streamlit_app.py"
     application = AppTest.from_file(
         application_path,
@@ -380,7 +372,8 @@ def test_decided_run_renders_human_decision_boundary() -> None:
     button_labels = {button.label for button in application.button}
     information_messages = [information.value for information in application.info]
 
-    assert "Human approval decision" in subheader_values
+    assert "Human approval decision" not in subheader_values
     assert "Approve work order" not in button_labels
     assert "Reject work order" not in button_labels
-    assert any("No physical maintenance execution" in message for message in information_messages)
+    assert any("require sign-in" in message for message in information_messages)
+    assert ACTIVE_RUN_STATE_KEY not in application.session_state

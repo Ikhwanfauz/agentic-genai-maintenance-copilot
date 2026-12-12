@@ -76,6 +76,9 @@ class Approval(TimestampMixin, Base):
     )
     requested_by: Mapped[str] = mapped_column(String(100), nullable=False)
     decided_by: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    decided_by_principal_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("auth_principals.id", ondelete="RESTRICT")
+    )
     decided_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,

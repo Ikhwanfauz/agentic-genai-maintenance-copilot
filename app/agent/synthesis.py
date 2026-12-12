@@ -12,6 +12,7 @@ from app.agent.grounding import (
 from app.agent.prompts import DIAGNOSIS_SYNTHESIS_PROMPT
 from app.agent.state import AgentRoute, AgentState, AgentStatus
 from app.schemas.diagnosis import MaintenanceDiagnosis
+from app.services.model_usage import ModelInvoker
 
 
 def bind_diagnosis_output(
@@ -25,20 +26,25 @@ def bind_diagnosis_output(
 
 def create_synthesize_diagnosis_node(
     diagnosis_model: Runnable,
+    *,
+    model_invoker: ModelInvoker | None = None,
 ) -> Callable[[AgentState], dict[str, object]]:
     def synthesize_diagnosis(
         state: AgentState,
     ) -> dict[str, object]:
-        response = diagnosis_model.invoke(
-            [
-                SystemMessage(content=DIAGNOSIS_SYNTHESIS_PROMPT),
-                build_grounding_context_message(
-                    state["evidence_ledger"],
-                    state["evidence_coverage"],
-                    state["asset_code"],
-                ),
-                *state["messages"],
-            ]
+        messages = [
+            SystemMessage(content=DIAGNOSIS_SYNTHESIS_PROMPT),
+            build_grounding_context_message(
+                state["evidence_ledger"],
+                state["evidence_coverage"],
+                state["asset_code"],
+            ),
+            *state["messages"],
+        ]
+        response = (
+            model_invoker(state["run_id"], "synthesis", diagnosis_model, messages)
+            if model_invoker is not None
+            else diagnosis_model.invoke(messages)
         )
 
         try:
@@ -47,12 +53,12 @@ def create_synthesize_diagnosis_node(
                 if isinstance(response, MaintenanceDiagnosis)
                 else MaintenanceDiagnosis.model_validate(response)
             )
-        except ValidationError as error:
+        except ValidationError:
             return {
                 "status": AgentStatus.FAILED,
                 "route": AgentRoute.END,
                 "visited_nodes": ["synthesize_diagnosis"],
-                "error": f"Structured diagnosis validation failed: {error}",
+                "error": "Structured diagnosis validation failed.",
                 "diagnosis": None,
             }
 

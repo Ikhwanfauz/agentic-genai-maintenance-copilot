@@ -6,40 +6,6 @@ import pytest
 from app import container_startup
 
 
-@pytest.mark.parametrize(
-    ("value", "expected"),
-    [
-        ("1", True),
-        ("true", True),
-        ("YES", True),
-        ("0", False),
-        ("false", False),
-        ("No", False),
-    ],
-)
-def test_initialization_flag_accepts_declared_values(
-    value: str,
-    expected: bool,
-) -> None:
-    environment = {container_startup.INITIALIZE_APPLICATION_DATA_ENV: (value)}
-
-    assert container_startup.initialization_is_enabled(environment) is expected
-
-
-def test_initialization_flag_defaults_to_disabled() -> None:
-    assert container_startup.initialization_is_enabled({}) is False
-
-
-def test_initialization_flag_rejects_unknown_value() -> None:
-    with pytest.raises(
-        ValueError,
-        match="INITIALIZE_APPLICATION_DATA",
-    ):
-        container_startup.initialization_is_enabled(
-            {container_startup.INITIALIZE_APPLICATION_DATA_ENV: ("tru")}
-        )
-
-
 def test_initialization_commands_are_ordered() -> None:
     assert container_startup.build_initialization_commands() == (
         (
@@ -100,8 +66,10 @@ def test_initialization_runs_every_command(
     ]
 
 
+@pytest.mark.parametrize("legacy_flag", [None, "1", "true", "YES", "0", "false", "No", "tru"])
 def test_main_executes_application_without_initialization(
     monkeypatch: pytest.MonkeyPatch,
+    legacy_flag: str | None,
 ) -> None:
     initialized: list[bool] = []
     executed: list[tuple[str, list[str]]] = []
@@ -111,10 +79,10 @@ def test_main_executes_application_without_initialization(
         "uvicorn",
     ]
 
-    monkeypatch.setenv(
-        container_startup.INITIALIZE_APPLICATION_DATA_ENV,
-        "false",
-    )
+    if legacy_flag is None:
+        monkeypatch.delenv("INITIALIZE_APPLICATION_DATA", raising=False)
+    else:
+        monkeypatch.setenv("INITIALIZE_APPLICATION_DATA", legacy_flag)
     monkeypatch.setattr(
         container_startup,
         "initialize_application_data",
@@ -142,20 +110,10 @@ def test_main_executes_application_without_initialization(
     ]
 
 
-def test_main_initializes_before_application_execution(
+def test_main_bootstraps_only_on_explicit_command(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     events: list[str] = []
-    command = [
-        "python",
-        "-m",
-        "uvicorn",
-    ]
-
-    monkeypatch.setenv(
-        container_startup.INITIALIZE_APPLICATION_DATA_ENV,
-        "true",
-    )
     monkeypatch.setattr(
         container_startup,
         "initialize_application_data",
@@ -167,12 +125,9 @@ def test_main_initializes_before_application_execution(
         lambda executable, arguments: events.append(f"execute:{executable}:{arguments[1]}"),
     )
 
-    container_startup.main(command)
+    container_startup.main(["bootstrap"])
 
-    assert events == [
-        "initialize",
-        "execute:python:-m",
-    ]
+    assert events == ["initialize"]
 
 
 def test_main_requires_application_command(

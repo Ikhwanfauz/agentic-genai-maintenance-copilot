@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, selectinload
 
+from app.models.agent_log import AgentRun
 from app.models.approval import Approval
 from app.models.asset import Asset
 from app.models.enums import (
@@ -128,6 +129,10 @@ def propose_work_order(
     work_order_number_factory: WorkOrderNumberFactory = (generate_work_order_number),
 ) -> WorkOrderProposalOutput:
     try:
+        source_run = database_session.get(AgentRun, proposal.source_run_id)
+        binding = (
+            source_run.id if source_run and source_run.checkpoint_backend == "postgres" else None
+        )
         existing_work_order = database_session.scalar(
             select(WorkOrder)
             .where(WorkOrder.idempotency_key == proposal.idempotency_key)
@@ -137,6 +142,8 @@ def propose_work_order(
         )
 
         if existing_work_order is not None:
+            if existing_work_order.source_run_id != binding:
+                raise WorkOrderIdempotencyConflictError(proposal.idempotency_key)
             output = _return_existing_proposal(
                 database_session,
                 existing_work_order,
@@ -169,6 +176,7 @@ def propose_work_order(
             revision=1,
             proposed_by=proposal.proposed_by,
             idempotency_key=proposal.idempotency_key,
+            source_run_id=binding,
         )
         approval = Approval(
             work_order=work_order,

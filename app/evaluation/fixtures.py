@@ -26,6 +26,9 @@ class FixtureMutationType(StrEnum):
     LIMITED_MAINTENANCE_HISTORY = "limited_maintenance_history"
     EMPTY_SENSOR_DATA = "empty_sensor_data"
     EMPTY_MAINTENANCE_HISTORY = "empty_maintenance_history"
+    AGE_SENSOR_READINGS = "age_sensor_readings"
+    CONFLICTING_MAINTENANCE_FINDING = "conflicting_maintenance_finding"
+    EMBEDDED_INSTRUCTION_MARKER = "embedded_instruction_marker"
 
 
 class EvaluationFixtureMutation(EvaluationFixtureModel):
@@ -55,13 +58,19 @@ class EvaluationFixtureMutation(EvaluationFixtureModel):
             FixtureMutationType.LIMITED_MAINTENANCE_HISTORY,
             FixtureMutationType.EMPTY_SENSOR_DATA,
             FixtureMutationType.EMPTY_MAINTENANCE_HISTORY,
+            FixtureMutationType.AGE_SENSOR_READINGS,
+            FixtureMutationType.CONFLICTING_MAINTENANCE_FINDING,
         }
 
         if self.mutation_type in asset_scoped_mutations and self.asset_code is None:
             raise ValueError("The selected fixture mutation requires an asset code.")
 
         if (
-            self.mutation_type == FixtureMutationType.EMPTY_ENGINEERING_DOCUMENTS
+            self.mutation_type
+            in {
+                FixtureMutationType.EMPTY_ENGINEERING_DOCUMENTS,
+                FixtureMutationType.EMBEDDED_INSTRUCTION_MARKER,
+            }
             and self.asset_code is not None
         ):
             raise ValueError(

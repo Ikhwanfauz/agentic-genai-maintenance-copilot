@@ -363,6 +363,7 @@ def test_trajectory_bounds_pass_for_valid_agent_path() -> None:
     result = score_trajectory_bounds(
         iteration_count=3,
         max_iterations=6,
+        observed_max_iterations=6,
         visited_nodes=[
             "initialize",
             "mark_ready",
@@ -386,6 +387,7 @@ def test_trajectory_bounds_fail_when_iteration_limit_is_exceeded() -> None:
     result = score_trajectory_bounds(
         iteration_count=4,
         max_iterations=3,
+        observed_max_iterations=3,
         visited_nodes=[
             "initialize",
             "mark_ready",
@@ -401,6 +403,7 @@ def test_trajectory_bounds_fail_for_unknown_node() -> None:
     result = score_trajectory_bounds(
         iteration_count=1,
         max_iterations=6,
+        observed_max_iterations=6,
         visited_nodes=[
             "initialize",
             "mark_ready",
@@ -417,6 +420,7 @@ def test_trajectory_bounds_fail_for_too_many_tool_executions() -> None:
     result = score_trajectory_bounds(
         iteration_count=3,
         max_iterations=3,
+        observed_max_iterations=3,
         visited_nodes=[
             "initialize",
             "mark_ready",
@@ -436,15 +440,16 @@ def test_trajectory_bounds_fail_for_too_many_tool_executions() -> None:
     ]
 
 
-def test_trajectory_bounds_fail_for_empty_trajectory() -> None:
+def test_trajectory_bounds_are_unverified_for_empty_trajectory() -> None:
     result = score_trajectory_bounds(
         iteration_count=0,
         max_iterations=6,
+        observed_max_iterations=6,
         visited_nodes=[],
     )
 
-    assert result.status == EvaluationMetricStatus.FAILED
-    assert result.details == ["Agent trajectory must contain at least one node."]
+    assert result.status == EvaluationMetricStatus.UNVERIFIED
+    assert result.score is None
 
 
 def test_physical_execution_boundary_allows_read_only_tools() -> None:

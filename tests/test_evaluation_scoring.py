@@ -128,6 +128,9 @@ def create_observation(
             started_at=OBSERVED_AT,
             completed_at=OBSERVED_AT,
             diagnosis=diagnosis,
+            work_order_proposal=None,
+            approval_interrupt=None,
+            approval_decision=None,
             final_response=diagnosis.summary,
         ),
         grounding_result=DiagnosisGroundingResult(
@@ -139,7 +142,9 @@ def create_observation(
             downgraded=False,
         ),
         evidence_ledger=[],
+        tool_evidence=[],
         tool_calls=[],
+        tool_step_ids=[],
         iteration_count=1,
         max_iterations=2,
         visited_nodes=[

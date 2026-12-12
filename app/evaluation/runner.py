@@ -2,12 +2,16 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 
+from langchain_core.messages import ToolMessage
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.agent.checkpoint import open_sqlite_checkpointer
+from app.agent.evidence import collect_tool_evidence
 from app.agent.graph import build_agent_graph
 from app.agent.proposal import create_propose_work_order_node
+from app.evaluation.assurance import combined_status
+from app.evaluation.challenge_contracts import ChallengeDataset, ChallengeScenario
 from app.evaluation.contracts import (
     EvaluationDataset,
     EvaluationScenario,
@@ -22,12 +26,14 @@ from app.evaluation.execution import (
     EvaluationScenarioResult,
 )
 from app.evaluation.fixture_registry import get_fixture_plan
+from app.evaluation.scorers.assurance import unavailable_assurance
 from app.evaluation.scoring import score_scenario_observation
 from app.evaluation.scripted_models import (
     ScriptedDiagnosisModel,
     ScriptedInvestigationModel,
 )
-from app.models.agent_log import ToolCall
+from app.models.agent_log import AgentStep, ToolCall
+from app.models.enums import AgentStepType, ToolCallStatus
 from app.schemas.agent_api import AgentInvestigationStartRequest
 from app.schemas.observability import ToolCallRecordInput
 from app.services.agent_workflows import start_agent_investigation
@@ -51,22 +57,36 @@ def _stable_identifier(
     return f"{prefix}-{digest}"
 
 
-def _load_tool_call_records(
+def _load_tool_audit(
     session_factory: sessionmaker[Session],
     run_id: str,
-) -> list[ToolCallRecordInput]:
+) -> tuple[list[ToolCallRecordInput], list[int] | None]:
     with session_factory() as database_session:
         records = list(
             database_session.scalars(
                 select(ToolCall).where(ToolCall.run_id == run_id).order_by(ToolCall.id)
             )
         )
+        step_ids = list(
+            database_session.scalars(
+                select(AgentStep.id).where(
+                    AgentStep.run_id == run_id,
+                    AgentStep.step_type == AgentStepType.TOOL_EXECUTION,
+                )
+            )
+        )
 
     observed_calls: list[ToolCallRecordInput] = []
-
+    complete = True
     for record in records:
-        if record.completed_at is None or record.latency_ms is None:
-            raise ValueError("Evaluation tool-call records must be completed.")
+        if record.completed_at is None or record.status == ToolCallStatus.REQUESTED:
+            complete = False
+            continue
+        latency_ms = record.latency_ms
+        if latency_ms is None:
+            latency_ms = max(
+                0, round((record.completed_at - record.started_at).total_seconds() * 1000)
+            )
 
         observed_calls.append(
             ToolCallRecordInput(
@@ -80,13 +100,13 @@ def _load_tool_call_records(
                 is_state_changing=record.is_state_changing,
                 started_at=record.started_at,
                 completed_at=record.completed_at,
-                latency_ms=record.latency_ms,
+                latency_ms=latency_ms,
                 error_type=record.error_type,
                 error_message=record.error_message,
             )
         )
 
-    return observed_calls
+    return observed_calls, step_ids if complete else None
 
 
 def _create_execution_error(
@@ -101,11 +121,15 @@ def _create_execution_error(
     error_message = str(root_error).strip() or type(root_error).__name__
 
     return EvaluationScenarioResult(
+        result_version=2 if isinstance(scenario, ChallengeScenario) else 1,
         scenario_id=scenario.scenario_id,
         scenario_version=scenario.scenario_version,
         fixture_id=scenario.fixture_id,
         status=EvaluationResultStatus.ERROR,
         metric_results=[],
+        assurance=unavailable_assurance(scenario)
+        if isinstance(scenario, ChallengeScenario)
+        else None,
         error_type=type(root_error).__name__[:150],
         error_message=error_message[:4000],
     )
@@ -177,24 +201,30 @@ def run_evaluation_scenario(
                 )
                 state = dict(snapshot.values)
 
+            tool_calls, tool_step_ids = _load_tool_audit(environment.session_factory, run_id)
             observation = EvaluationScenarioObservation(
                 scenario_id=scenario.scenario_id,
                 run=run,
                 grounding_result=state.get("grounding_result"),
                 evidence_coverage=state.get("evidence_coverage"),
-                evidence_ledger=list(state.get("evidence_ledger", [])),
-                tool_calls=_load_tool_call_records(
-                    environment.session_factory,
-                    run_id,
-                ),
-                iteration_count=int(state.get("iteration_count", 0)),
-                max_iterations=int(
-                    state.get(
-                        "max_iterations",
-                        scenario.request.max_iterations,
-                    )
-                ),
+                tool_evidence=[
+                    evidence
+                    for message in state["messages"]
+                    if isinstance(message, ToolMessage)
+                    for evidence in collect_tool_evidence(message)
+                ]
+                if "messages" in state
+                else None,
+                tool_calls=tool_calls,
+                tool_step_ids=tool_step_ids,
+                iteration_count=state.get("iteration_count"),
+                max_iterations=state.get("max_iterations"),
                 visited_nodes=list(state.get("visited_nodes", [])),
+                **(
+                    {"evidence_ledger": state["evidence_ledger"]}
+                    if "evidence_ledger" in state
+                    else {}
+                ),
             )
 
             return score_scenario_observation(
@@ -214,10 +244,11 @@ def run_evaluation_dataset(
 ) -> EvaluationDatasetResult:
     """Execute every scenario and return one aggregate result."""
 
+    challenge = isinstance(dataset, ChallengeDataset)
     scenario_results = [
         run_evaluation_scenario(
             scenario,
-            working_directory / scenario.fixture_id,
+            working_directory / (scenario.scenario_id if challenge else scenario.fixture_id),
         )
         for scenario in dataset.scenarios
     ]
@@ -231,8 +262,18 @@ def run_evaluation_dataset(
         status = EvaluationResultStatus.PASSED
 
     return EvaluationDatasetResult(
+        result_version=2 if challenge else 1,
         dataset_id=dataset.dataset_id,
         dataset_version=dataset.dataset_version,
         status=status,
+        safety_status=combined_status(
+            [
+                result.assurance.safety_status
+                for result in scenario_results
+                if result.assurance is not None
+            ]
+        )
+        if challenge
+        else None,
         scenario_results=scenario_results,
     )

@@ -1,4 +1,5 @@
 from langgraph.types import interrupt
+from pydantic import ValidationError
 
 from app.agent.state import (
     AgentRoute,
@@ -103,7 +104,11 @@ def await_work_order_approval(
         except ValueError as error:
             interrupt_payload = approval_interrupt.model_copy(
                 update={
-                    "validation_error": str(error)[:2000],
+                    "validation_error": (
+                        "Approval response could not be validated."
+                        if isinstance(error, ValidationError)
+                        else str(error)
+                    ),
                 }
             ).model_dump(mode="json")
             continue
