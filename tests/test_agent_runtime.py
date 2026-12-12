@@ -40,7 +40,7 @@ def runtime_dependencies(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     factories = {
         "create_engine": Mock(return_value=engine),
         "SQLVectorStore": Mock(return_value=vector_client),
-        "SentenceTransformerEmbeddingProvider": Mock(return_value=embedding_provider),
+        "create_embedding_provider": Mock(return_value=embedding_provider),
         "build_investigation_tools": Mock(return_value=tools),
         "create_chat_model": Mock(return_value=raw_model),
         "bind_investigation_tools": Mock(
@@ -117,9 +117,7 @@ def test_open_agent_runtime_composes_shared_dependencies(runtime_dependencies, m
         pool_pre_ping=True,
     )
     factories["SQLVectorStore"].assert_called_once_with(dependencies["engine"])
-    factories["SentenceTransformerEmbeddingProvider"].assert_called_once_with(
-        "fake-embedding-model"
-    )
+    factories["create_embedding_provider"].assert_called_once_with(settings)
 
     tool_dependencies = factories["build_investigation_tools"].call_args.args[0]
     assert tool_dependencies.session_factory is session_factory

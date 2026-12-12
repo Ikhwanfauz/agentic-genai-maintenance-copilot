@@ -7,7 +7,7 @@ from app.core.config import get_settings
 from app.rag.documents import load_engineering_document_chunks
 from app.rag.embeddings import (
     EmbeddingProvider,
-    SentenceTransformerEmbeddingProvider,
+    create_embedding_provider,
 )
 from app.rag.vector_store import SQLVectorStore, VectorDocument
 
@@ -70,7 +70,7 @@ def main() -> None:
 
     try:
         client = SQLVectorStore(engine)
-        embedding_provider = SentenceTransformerEmbeddingProvider(settings.embedding_model_name)
+        embedding_provider = create_embedding_provider(settings)
         summary = index_engineering_documents(
             client=client,
             embedding_provider=embedding_provider,

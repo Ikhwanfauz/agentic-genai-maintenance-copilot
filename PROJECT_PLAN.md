@@ -85,7 +85,7 @@ M4 can be developed against typed mocks and synthetic demo fixtures, but **never
 | Benchmark workload, minimum quality/latency targets | Before M6 | Measure baseline first, then agree achievable quality gates |
 | Host providers, monthly spend ceiling, cold-start SLO | Before M7 | Compare frontend (Vercel candidate), backend runtime and PostgreSQL/pgvector support; terms, free-tier limits, uptime |
 
-**Vercel:** shortlisted for Next.js only, **not selected**. Confirm current Hobby plan restrictions (including commercial-use terms) before deploying any recruiter-facing or employment-related showcase. Backend, PostgreSQL and AI charges are separate.
+**M7 hosting candidates:** the owner approved Vercel Hobby, Render Free, Neon Free with pgvector, and Groq Free for the RM0 plan. Verify portfolio-use eligibility and service limits before requesting deployment approval. See the [active M7 plan](docs/m7-deployment-plan.md).
 
 ## 7. Change control and reviewer protocol
 

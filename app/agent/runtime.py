@@ -23,7 +23,7 @@ from app.core.config import Settings, get_settings
 from app.db.session import SessionLocal
 from app.llm.provider import create_chat_model
 from app.llm.usage import capture_response
-from app.rag.embeddings import SentenceTransformerEmbeddingProvider
+from app.rag.embeddings import create_embedding_provider
 from app.rag.vector_store import SQLVectorStore
 from app.services.agent_workflows import AgentGraph
 from app.services.guarded_inference import GuardedInference
@@ -53,9 +53,7 @@ def open_agent_runtime(
     model_client: httpx.Client | None = None
     try:
         vector_client = SQLVectorStore(vector_engine)
-        embedding_provider = SentenceTransformerEmbeddingProvider(
-            resolved_settings.embedding_model_name
-        )
+        embedding_provider = create_embedding_provider(resolved_settings)
         tools = build_investigation_tools(
             InvestigationToolDependencies(
                 session_factory=session_factory,

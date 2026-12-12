@@ -94,7 +94,7 @@ flowchart TD
 - Normal app startup should not attempt seeding/indexing/migration that can reject mutable data or perform unplanned schema writes; distinguish bootstrap/admin jobs from readiness.
 - Distinguish liveness (`/health`) from readiness (DB/checkpointer critical dependencies); avoid paid model calls in basic health checks.
 - CI uses deterministic lint, unit, FastAPI/UI and isolated PostgreSQL tests; later add Next.js typecheck, lint/build, auth/security E2E, migration and container smoke.
-- Public frontend hosting: **Vercel is shortlisted**, not committed; verify current plan terms and website use. Backend and PostgreSQL/pgvector capacity, cold-start behavior and cost must be evaluated independently. Deployment should support HTTPS, rollback, secrets, monitoring and synthetic-only fixtures.
+- The owner approved Vercel Hobby, Render Free, Neon Free with pgvector, and Groq Free as [M7 candidates](docs/m7-deployment-plan.md). Verify terms, capacity, cold starts and RM0 operation before deployment. Require HTTPS, rollback, secrets, monitoring and synthetic-only fixtures.
 
 ## 7. Open architectural gates
 

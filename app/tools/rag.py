@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from app.rag.embeddings import EmbeddingProvider
+from app.rag.embeddings import EmbeddingProvider, OnnxMiniLMEmbeddingProvider
 from app.schemas.rag import (
     EngineeringDocumentResult,
     EngineeringDocumentSearchInput,
@@ -12,6 +12,10 @@ from app.tools.exceptions import VectorStoreNotReadyError
 
 if TYPE_CHECKING:
     from app.rag.vector_store import SQLVectorStore
+
+# The pinned FP32 MiniLM backends differed by 7.66e-13 squared L2 for the same text.
+# This permits at most 1e-6 L2 and applies only to identical normalized text.
+_ONNX_IDENTICAL_TEXT_MAX_SQUARED_DISTANCE = 1e-12
 
 
 def calculate_relevance_score(distance: float) -> float:
@@ -75,7 +79,11 @@ def search_engineering_docs(
         ):
             continue
 
-        if relevance_score < tool_input.minimum_relevance:
+        if relevance_score < tool_input.minimum_relevance and not (
+            isinstance(embedding_provider, OnnxMiniLMEmbeddingProvider)
+            and 0.0 < distance <= _ONNX_IDENTICAL_TEXT_MAX_SQUARED_DISTANCE
+            and tool_input.query == " ".join(document.split())
+        ):
             continue
 
         document_id = str(metadata.get("document_id", "unknown"))

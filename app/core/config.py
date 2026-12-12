@@ -1,9 +1,21 @@
+from __future__ import annotations
+
 from functools import lru_cache
+from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import Field, SecretStr, TypeAdapter, ValidationError, ValidationInfo, field_validator
+from pydantic import (
+    Field,
+    SecretStr,
+    TypeAdapter,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from app.rag.embeddings import MINILM_MODEL
 from app.schemas.inference_budget import BudgetPolicy, GuardedInferenceProfile
 from app.schemas.model_usage import PriceProfile
 
@@ -35,7 +47,9 @@ class Settings(BaseSettings):
 
     engineering_docs_path: str = "./data/engineering_docs"
 
-    embedding_model_name: str = "sentence-transformers/all-MiniLM-L6-v2"
+    embedding_model_name: str = MINILM_MODEL
+    embedding_backend: Literal["sentence_transformer", "onnx"] = "sentence_transformer"
+    embedding_onnx_directory: Path | None = None
     engineering_docs_collection: str = "engineering_docs"
 
     llm_provider: Literal["openai", "azure_openai"] = "openai"
@@ -75,6 +89,14 @@ class Settings(BaseSettings):
             return adapter.validate_python(value)
         except ValidationError:
             return [] if info.field_name == "llm_price_profiles" else None
+
+    @model_validator(mode="after")
+    def validate_onnx_embedding(self) -> Settings:
+        if self.embedding_backend == "onnx" and (
+            self.embedding_onnx_directory is None or self.embedding_model_name != MINILM_MODEL
+        ):
+            raise ValueError("ONNX requires EMBEDDING_ONNX_DIRECTORY and the default MiniLM model.")
+        return self
 
 
 @lru_cache

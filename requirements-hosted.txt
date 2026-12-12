@@ -1,0 +1,17 @@
+alembic==1.19.2
+fastapi==0.141.1
+httpx==0.28.1
+langchain-openai==1.4.1
+langgraph==1.2.10
+langgraph-checkpoint-postgres==3.2.1
+langgraph-checkpoint-sqlite==3.1.1
+numpy==2.4.6
+onnxruntime==1.23.2
+pgvector==0.5.1
+psycopg[binary]==3.3.9
+pydantic==2.13.4
+pydantic-settings==2.15.0
+PyJWT[crypto]==2.15.1
+sqlalchemy==2.0.52
+tokenizers==0.23.3
+uvicorn==0.52.3

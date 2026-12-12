@@ -3343,3 +3343,219 @@ tests/test_evaluation_m6_scoring.py
 tests/test_evaluation_safety_scorers.py
 tests/test_evaluation_scoring.py
 ```
+
+## M7.0 — Hosting and release planning | 2026-12-11
+
+Owner confirmed M6 scripted-offline sign-off after all three CI jobs passed
+in run #29. Local baseline on `upgrade/v2` was clean at
+`24ddfbc96391591774686f048b8f32a18eb43b74`. PR #2 stays draft and unmerged.
+These checks do not establish live-model accuracy or hosted readiness.
+
+[The archived M7.0 proposal](docs/m7-deployment-plan.md#rejected-and-historical-proposals) compared three options,
+mapped T7.1–T7.7 to approval gates and proposed a separate static recruiter
+build plus a restricted Linux workspace and managed PostgreSQL. The owner has since rejected
+the paid proposals. At the time, capacity, terms at purchase, total cost, vault,
+region, recovery targets and operating responsibility need owner review.
+
+Before publication require tested scheduled physical retention with audit
+preservation, maintainer recovery and Supervisor MFA reset, replay-key
+operations, restore and worker drills, and protected release verification.
+M5 dispatch remains mock-only. Real transport, monthly exposure enforcement,
+tariffs, ceilings and a paid canary need separate engineering and authorization.
+
+Planning documents only. No deployment, credentials, migrations, provider
+calls, benchmark changes or Git publication. **Await owner architecture
+review and explicit M7.1 authorization for a local public-only build.**
+
+## M7.1D — ONNX integration and hosted image | 2026-12-12
+
+Local changes on `upgrade/v2` at `24ddfbc96391591774686f048b8f32a18eb43b74`
+add explicitly selected ONNX embeddings behind the existing provider interface.
+The local default remains SentenceTransformer. The agent and indexer share the
+selector. The separate non-root hosted image contains matched app and Alembic
+sources, a hash-locked Linux AMD64 runtime, the original tokenizer, ONNX model,
+manifest and upstream Apache-2.0 documentation. See the
+[offline export and build procedure](docs/m7-onnx-hosted-build.md).
+
+- Two offline exports passed ONNX validation and produced the same
+  90,370,757-byte model and SHA-256
+  `6cdefcee02f341bb469b6d32bf2344814b02c4691db9a0e9438b910528ef798e`.
+  The local candidate `mcv2-m71d-c8a53f26:hosted` built and ran a real CPU
+  embedding as the maintenance user with networking disabled. It measured
+  936 MB in Docker Desktop and 251,586,488 bytes in the Engine size field.
+  Image ID `sha256:ded0beb1fe440e37eb42e0d80a44679bc6822547258cfd705521071870da3cdc`.
+- The focused Windows run passed 82 tests with zero failures or skips.
+  Ruff lint and format checks and Git whitespace checks passed.
+
+  ```powershell
+  $env:RUN_POSTGRES_TESTS='0'
+  .venv\Scripts\python.exe -m pytest -q -p no:cacheprovider `
+    tests/test_onnx_embeddings.py tests/test_agent_runtime.py tests/test_rag_indexing.py `
+    tests/test_rag_tool.py tests/test_agent_grounding.py tests/test_workflow_models.py `
+    tests/test_agent_workflow_service.py tests/test_inference_budget.py `
+    tests/test_evaluation_safety_scorers.py tests/test_evaluation_evidence_scorers.py
+  ```
+
+- Applied the image's Alembic migrations through `2ad6f90ce481` and created
+  the PostgreSQL checkpoint schema in isolated scratch PostgreSQL. Real
+  pgvector read-only parity used PyTorch-generated document vectors.
+  Across 55 inputs and nine batching arrangements, compared 384-dimensional
+  vectors with maximum absolute difference `1.94e-7` and minimum cosine
+  `0.9999999999993042`. Default retrieval matched 63 rankings and 278
+  positions with exact citations, including ID ordering of tied chunks.
+  The maximum displayed score delta was `0.000001`. All 41 sampled interior
+  cutoffs adjacent to observed scores and 42 checks around the default
+  threshold matched. PyTorch, Transformers and SentenceTransformer were
+  absent during real ONNX retrieval.
+- **Blocked on a repeatable exact-cutoff behavior change.** The allowed
+  `minimum_relevance=1.0` returned three tied citations with the PyTorch
+  query and none with the ONNX query against the same stored vectors. The
+  raw scores were `1.0` and `0.9999999999992344`. This can change evidence
+  supplied to a workflow. Stopped the acceptance sequence at parity.
+  Full investigations, readiness/restart recovery, both constrained
+  resource runs and bounded concurrency remain unrun on this image.
+  Existing thresholds, stored vectors and application security policies
+  were not changed. Review exact-cutoff semantics before resuming.
+
+Scratch PostgreSQL and temporary model preparation files were disposed of after
+identity checks. The local image remains available for review. The existing
+M7 planning work was preserved. No provider requests, hosted deployments,
+or Git publication. M7.2 remains subject to separate approval.
+
+## M7.1D.1 — Exact-text numerical parity | 2026-12-12
+
+On `upgrade/v2` at `24ddfbc96391591774686f048b8f32a18eb43b74`, reproduced the
+three-versus-zero citation cutoff in fresh socket-only scratch pgvector.
+Against the same PyTorch vectors, raw squared L2 was zero for PyTorch and
+`7.656287171094178e-13` for ONNX. The independent vector calculation gave
+`7.656287438041906e-13`. The score formula produced `1.0` and
+`0.9999999999992344`.
+
+`app/tools/rag.py` now admits an otherwise below-cutoff ONNX result only
+when the query and complete stored chunk match under the search schema's
+whitespace normalization and squared L2 is positive and at most `1e-12`.
+The existing asset filter still runs first. The maximum numerical allowance
+is roughly `1e-12` of score near 1. It applies throughout this tiny band,
+which keeps eligibility monotonic as the cutoff increases. Ranking, raw
+score calculation, display rounding, unrelated text filtering and grounding
+checks are unchanged. All three original citation IDs returned at 1.0.
+
+- Before the change, the boundary test file returned 1 failure and 9 passes.
+  The final boundary file passed all 11 tests. The targeted M1–M6 and RAG
+  command below passed 124 tests with zero failures or skips. The cases
+  include irrelevant, wrong-asset and distinct-text negatives, ordering,
+  missing evidence and fabricated citations.
+
+  ```powershell
+  $env:RUN_POSTGRES_TESTS='0'
+  .venv\Scripts\python.exe -m pytest -q -p no:cacheprovider `
+    tests/test_rag_relevance_boundary.py tests/test_rag_tool.py tests/test_rag_indexing.py `
+    tests/test_onnx_embeddings.py tests/test_agent_runtime.py tests/test_agent_grounding.py `
+    tests/test_grounded_investigation_scenarios.py tests/test_workflow_models.py `
+    tests/test_agent_workflow_service.py tests/test_inference_budget.py `
+    tests/test_evaluation_safety_scorers.py tests/test_evaluation_evidence_scorers.py `
+    tests/test_evaluation_m6_challenge.py
+  ```
+
+- In the rebuilt image, 55 input vectors matched within `1.89e-7` maximum
+  absolute error and minimum cosine `0.9999999999993043`. Matched 441
+  retrieval comparisons across seven thresholds and three result limits,
+  including 63 default rankings and 278 positions. All 123 additional
+  interior cutoff checks matched. The exact 1.0 control matched after the fix.
+- The non-root local candidate `mcv2-m71d1-7b3a91e6:hosted` has image ID
+  `sha256:c45c693a5534e2a30beb2df6c4f1657a7e24f463accfd7a17981410c3c454b49`.
+  Docker reported 936 MB disk usage and 252 MB content size. Engine
+  `.Size` was 251,586,711 bytes. Compare
+  `docker image ls --tree mcv2-m71d1-7b3a91e6:hosted` with
+  `docker image inspect mcv2-m71d1-7b3a91e6:hosted --format '{{.Size}}'`.
+- The final image applied its bundled Alembic revision `2ad6f90ce481` and
+  used PostgreSQL checkpoints in scratch. At each cap the existing Docker
+  healthcheck became healthy, `/ready` passed, and authenticated HTTP ran
+  all four tools. A temporary loopback Ed25519 issuer used the normal JWT,
+  JWKS and SQL principal checks. Anonymous identity requests were denied.
+  Each cap completed two grounded investigations and two abstention
+  controls, with 21 settled mock attempts. Both processes completed real
+  RAG with PyTorch, Transformers and SentenceTransformer absent.
+
+| Local resource measurement | 512 MiB | Decimal 512 MB |
+| --- | ---: | ---: |
+| Process start to HTTP health / readiness | 42.40 / 44.20 s | 54.30 / 54.80 s |
+| Cold / warm investigation POST | 18.39 / 9.41 s | 15.90 / 10.80 s |
+| First embedding with lazy load, sampled | 6.70 s | 3.90 s |
+| Cold / warm RAG tool | 6.99 / 0.19 s | 4.09 / 0.30 s |
+| Peak cgroup memory | 337.41 MiB | 313.43 MiB |
+| Peak process RSS | 358.51 MiB | 358.10 MiB |
+| Retained after warm run / anonymous | 317.91 / 284.73 MiB | 288.18 / 278.49 MiB |
+| Warm inactive file cache | 22.47 MiB | 0.00 MiB |
+| Peak headroom | 34.1% | 35.8% |
+
+Both runs used Docker Linux AMD64, 0.1 CPU, no swap and one thread per numerical
+runtime. The PostgreSQL sidecar is outside the application memory figures.
+Neither run reported a memory-limit event or OOM. Timings are single local
+samples with mock inference. They do not establish Render performance.
+
+The decimal-cap restart test persisted an approval and exited its first
+process. A fresh API process reached readiness in 50.71 s and confirmed
+reconciliation at 51.31 s. The worker preserved one approved work order,
+Supervisor attribution and checkpoint history with zero inference ledger
+entries for the approval run. Peak recovery-process cgroup memory was
+150.95 MiB.
+
+After one warm-up, two concurrent authenticated investigations completed in
+15.59 s and 15.39 s at the tighter decimal cap. The full concurrency process
+peaked at 313.16 MiB with 35.9% headroom and no memory-limit events or OOM.
+Read-only scratch SQL confirmed 12 checkpoint threads, eight completed
+runs including the approval recovery, four abstentions, and 60 settled
+mock reservations with 660 recorded tokens.
+
+**PASS for the approved local M7.1D.1 scope.** The full project suite and
+hosted release checks were outside this run. The measured startup times
+remain material, and broader corpus parity and load beyond two concurrent
+requests remain unverified. The exception is intentionally limited to
+identical normalized text, so some different text that tokenizes identically
+can still differ at an exact cutoff. M7.2, cloud deployment and real
+provider inference await separate owner approval.
+
+Removed scratch database `m71d1_7b3a91e6`, its socket-only container and two
+labeled volumes, and the verified diagnostic temporary directory. The
+candidate image remains available for review. Existing databases and indexes
+were untouched. There were zero external provider calls, cloud deployments,
+or Git writes.
+
+## M7.1E — Planning and export closure | 2026-12-12
+
+The active [M7 plan](docs/m7-deployment-plan.md) names Vercel Hobby,
+Render Free, Neon Free with pgvector and Groq Free as approved candidates.
+The paid DigitalOcean, Vercel Pro and paid Render proposals are archived
+as rejected. The recurring target is RM0, with no automatic billable
+fallback. Hosted provisioning and M7.2 require separate approval.
+
+The [export lock](requirements-onnx-export-linux-amd64.lock) pins all
+41 Linux AMD64 wheels by version and SHA-256. The [build runbook](docs/m7-onnx-hosted-build.md)
+documents the official wheel staging step, offline hash-enforced install,
+export and hosted BuildKit context. The export verifies both configuration
+files before loading weights and records their hashes in the manifest.
+
+- CPython 3.11.18 from the pinned Debian Bookworm base, pip 24.0.
+  A clean container installed the exact wheel set with hash verification
+  and passed `pip check`. Modified `config.json` and
+  `sentence_bert_config.json` were both rejected before export.
+- Two clean exports matched on all six bundle files. The 90,370,757-byte
+  ONNX graph passed the full checker and matched the audited image byte
+  for byte, SHA-256 `6cdefcee02f341bb469b6d32bf2344814b02c4691db9a0e9438b910528ef798e`.
+  The tokenizer also matched the audited image. The new manifest adds
+  provenance and has SHA-256 `b96c2e4aec2e42f2fc029a5f8170e7fa08745beb34dd3ea01da46715d0397dcb`.
+- The unchanged hosted runtime loaded the clean bundle offline without
+  PyTorch. Ten 384-dimensional vectors matched the local PyTorch reference
+  within `1.86e-7` maximum absolute difference. Minimum cosine was
+  `0.9999999999993043`. Wrong asset, changed text and equal-token-ID
+  controls preserved their exclusion at the exact cutoff.
+- `python -m pytest -q -p no:cacheprovider tests/test_onnx_embeddings.py tests/test_rag_relevance_boundary.py tests/test_rag_indexing.py tests/test_rag_tool.py`
+  passed 26 tests with zero failures or skips. Ruff lint and format for
+  the exporter and Git whitespace checks passed. Reused the M7.1 resource
+  evidence because the runtime and model bytes are unchanged.
+
+**PASS for local closure, pending owner sign-off.** The legacy exporter
+still emits tracing and deprecation warnings. Reproducibility was verified
+on the locked platform and snapshot. Hosted limits and operation remain
+unverified. Existing images, databases and indexes were preserved. RM0 spent.
