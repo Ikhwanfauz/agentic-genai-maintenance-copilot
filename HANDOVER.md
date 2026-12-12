@@ -3789,3 +3789,69 @@ blocked. No live switch was added.
   containers used read-only source mounts and a private namespace.
   **PASS for offline preparation. Live validation remains BLOCKED.
   RM0 spent.**
+
+## M7.2C.3 Batch 2 — Offline network isolation and cutoff | 2026-12-13
+
+The baseline was `35bbd20301e822ac4b3fb395160527817a96a59c` on
+`upgrade/v2`. Batch 2 adds an opt-in Docker fixture and two regression cases
+for rejecting transports other than the exact `httpx.MockTransport` type.
+Batch 1 runtime code, its durable permit and one-use dispatch, and deployment
+configuration are unchanged.
+
+Run from the V2 repository on Windows with Docker Desktop's `desktop-linux`
+context, Linux Engine access, the cached `python:3.11-slim-bookworm` image, and
+the existing Python test environment:
+
+```powershell
+$env:RUN_GROQ_CANARY_NETWORK_TESTS = '1'
+try {
+    & .venv/Scripts/python.exe -m pytest -q -s --tb=short -p no:cacheprovider tests/test_groq_canary_network.py
+} finally {
+    Remove-Item Env:RUN_GROQ_CANARY_NETWORK_TESTS -ErrorAction SilentlyContinue
+}
+```
+
+- The final run used Linux Engine 29.6.1 and cached image ID
+  `sha256:ef56ae98435cc40d8a27020b0b32a9941515acd5840f0fba34858bb34dd362d1`.
+  Fixture `mcv2-groq-cutoff-66776523ebad` created the `-client`, `-relay`, and
+  `-provider` containers and `-front` and `-rear` bridges. Both bridges used
+  Docker internal, isolated IPv4 gateway mode with IPv6 disabled. Only the
+  relay joined both. The inspected containers had no published ports or
+  mounts. There were no new volumes, database writes, image pulls, or secrets.
+- The client, provider, and relay had no usable default route. The client
+  could not connect directly to the provider or its forbidden listener.
+  The relay could reach the forbidden listener in a TCP positive control,
+  but its HTTP handler denied an absolute request for that destination with
+  `403`. The client could not connect to that port on the relay either.
+  The explicitly mapped Docker `host-gateway` address denied the client TCP
+  probe to port `18082`. `host.docker.internal` did not resolve in the
+  client, so there was no address-level TCP result for that alias.
+- Stopping the relay before dispatch left zero fake-provider receipts.
+  Starting it allowed one `204` and one receipt. Killing only the relay
+  with `SIGKILL` left the client running. Two subsequent requests were
+  denied and the receipt count stayed at one. The rehearsal tests denial of
+  new requests after cutoff. A request accepted before cutoff can complete.
+- Final opt-in pytest run: **5 passed, 0 failed, 0 skipped**. Default run:
+  **4 passed, 0 failed, 1 skipped**, with Docker opt-in unset or disabled.
+  Focused Batch 1, M3 and M6 offline regression: **137 passed, 0 failed,
+  35 PostgreSQL opt-in skips**. This batch did not rerun the Batch 1 durable
+  PostgreSQL A → tool → B scenario. Its 11-case PostgreSQL result remains
+  prior evidence at the unchanged Batch 1 runtime. Setup attempts detected
+  Docker's empty pre-start network ID and unavailable Desktop DNS alias.
+  They stopped and completed identity-checked cleanup before the final run.
+
+Cleanup reverified container and network IDs, names and ownership labels,
+then checked for foreign network attachments before removing resources. The
+final label checks confirmed removal. If interrupted, leave the relay off
+and identify any survivors by the printed fixture label. Verify exact IDs,
+names, labels, and network members before removing only the fixture's
+containers and bridges. Leave ambiguous resources in place for review.
+Ordinary rollback is to keep the opt-in disabled. If needed, the owner may
+revert the two test changes and this handover entry without touching Batch 1.
+
+This is a local HTTP fixture, separate from the Groq canary. It does not
+verify every Windows host path, a future live transport, cloud egress, or a
+financial ceiling. Separately verify deployed egress cutoff, provider Free
+entitlement, live token and quota bounds, and obtain explicit owner approval
+before any live canary. Zero live inference, RM0 spent, no deployment, and no
+Git commit in Batch 2. Project Manager review remains pending.

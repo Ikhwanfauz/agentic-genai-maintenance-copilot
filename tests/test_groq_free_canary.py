@@ -36,7 +36,7 @@ from app.schemas.asset import AssetDetailsOutput
 from app.schemas.inference_budget import ReservationRequest, SyntheticCanaryPermit
 from app.services import inference_budget
 from app.services.guarded_inference import GuardedInference, _Task, synthetic_configuration_digest
-from app.services.inference_budget import BudgetDenied, BudgetReservations
+from app.services.inference_budget import BudgetDenied, BudgetReservations, BudgetUnavailable
 from scripts import groq_free_canary as canary
 
 
@@ -198,6 +198,21 @@ def new_permit(settings, tools, **changes):
             | changes
         )
     )
+
+
+@pytest.mark.parametrize("transport_type", [httpx.HTTPTransport, httpx.MockTransport])
+def test_canary_permit_never_approves_nonexact_mock_transport(transport_type):
+    settings = canary._settings(datetime.now(UTC).date(), "synthetic-canary-00000001")
+
+    class UnapprovedTransport(transport_type):
+        def __init__(self):
+            self.handle_request = Mock(side_effect=AssertionError("Unexpected dispatch"))
+
+    transport = UnapprovedTransport()
+    guard = GuardedInference(settings, Mock(), transport, canary_permit=new_permit(settings, ()))
+    with pytest.raises(BudgetUnavailable):
+        guard.approved()
+    transport.handle_request.assert_not_called()
 
 
 @pytest.mark.parametrize(
