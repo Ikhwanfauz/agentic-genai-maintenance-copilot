@@ -3700,3 +3700,92 @@ The earlier M7.2B changes remain unstaged.
 **PASS for the scoped mock-only hotfix, pending owner review.** RM0
 spent. Live provider compatibility and Free-only billing safeguards
 remain separate approval gates.
+
+## M7.2C.1 — Local Groq canary preparation | 2026-12-12
+
+Baseline `7a5be28361ab266d2986d44002ad53fcba9fb304` on `upgrade/v2`.
+The local runner is `scripts/groq_free_canary.py`, with focused tests
+in `tests/test_groq_free_canary.py`. It is outside the hosted runtime.
+Production inference, migrations, dependencies and cloud settings did
+not change.
+
+### Offline invocation
+
+`python -m scripts.groq_free_canary` exits 2 with dispatch disabled.
+For the explicitly armed offline case use
+`python -m scripts.groq_free_canary --synthetic`, from an isolated
+runner sharing a fresh PostgreSQL container's private network namespace,
+with no host ports or external network. The disposable database must
+have a unique `maintenance_copilot_v2_canary_<8 hex>` name, role
+`maintenance_v2_canary`, loopback port 15432, Alembic revision
+`2ad6f90ce481` and initialized PostgreSQL checkpoint storage. Record
+the cluster system identifier, database OID and a randomly generated
+database comment `groq-canary:<32 hex>` when preparing it. Supply the
+scratch connection and these values only to the runner process via
+`GROQ_CANARY_SCRATCH_URL`, `GROQ_CANARY_CLUSTER`, `GROQ_CANARY_OID` and
+`GROQ_CANARY_MARKER`. Do not load a project env file or pass credentials
+on the command line. The runner verifies identity and schema read-only
+before creating fixtures, then refuses a second run in that database.
+It refuses a configured `GROQ_API_KEY`. The adapter receives a fixed
+non-secret SDK placeholder and an HTTPX mock transport only.
+
+- The final mock boundary checks its arm switch, rejects concurrent or
+  extra sends, and enforces endpoint, model, tier, reasoning, stage
+  and request caps. The existing adapter and M5 one-use reservations
+  remain authoritative. Each stage uses a separate durable task ID.
+- Stage A made one validated local `get_asset_details` call for the
+  synthetic pump. Its full wire body was 613 bytes. Stage B sent the
+  complete strict diagnosis schema without tools or streaming. Its
+  full wire body was 6,405 bytes. Pydantic accepted the insufficient
+  evidence result, the production proposal routing gate ended the
+  workflow, and the work-order table remained empty.
+- Both positive synthetic reservations settled once. The runner
+  reserved 3,072 input plus 512 completion tokens per stage and 7,168
+  total. For the mock only, it applies a byte limit of 8,448, counts
+  the entire JSON body and adds synthetic framing. The resulting
+  synthetic input counts were 461 and 2,391, with 64 reported mock
+  completion tokens each. The synthetic conversion does not establish
+  a provider tokenizer bound or actual Groq usage.
+
+### Future live gate
+
+The owner reported visible Free billing, GPT-OSS 20B as the only
+allowed model, and project settings of 2 RPM, 2 RPD, 8,000 TPM and
+8,000 TPD. These are current account observations and usage controls.
+The two-stage plan would consume the entire request allowance at those
+settings. Before any future authorization, confirm actual unused
+minute and day headroom at the time of execution, confirm whether using
+the full request allowance is acceptable, and verify the complete wire
+token bound. Prior usage may block the run. Require independently
+verified Free-only credential and billing protection for the whole
+window, separate approval for a durable Free entitlement design, and
+separate owner authorization for the exact test. Keep all real dispatch
+blocked. No live switch was added.
+
+### Local verification
+
+- With `RUN_GROQ_CANARY_POSTGRES_TESTS=1` and a fresh attested database,
+  `python -m pytest -q --tb=short -p no:cacheprovider -rs tests/test_groq_free_canary.py`
+  passed **16** tests. The integration test patched real synchronous
+  and asynchronous HTTP transports to reject use. Negative controls
+  covered the final arm switch, duplicate stages, concurrency, caps,
+  target/model/tier overrides, wrong scratch targets and missing or
+  incorrect synthesis schema.
+- Existing `tests/test_groq_offline.py`, `tests/test_m5_guarded_inference.py`
+  and `tests/test_m5_budget_postgres.py` passed **52**, **32** and **2**
+  tests respectively with their isolated PostgreSQL opt-in flags.
+  These exercised unresolved 429/503, missing usage and connection loss,
+  safe known-unsent cancellation, durable one-use authorization and
+  M3 checkpoint/approval recovery without model credentials. The
+  standalone M3 suite remains outside this batch because it requires
+  the fixed existing V2-test database name.
+- **121** focused provider, protected API, grounding, approval and M6
+  regressions passed offline. Frontend tests passed **49**, including
+  the independent public replay. Tests executed in this batch recorded
+  zero failures or skips. Ruff lint and formatting for `app scripts tests`
+  and `git diff --check` passed.
+- Cleanup verified and removed the diagnostic PostgreSQL container,
+  its dedicated volume and five scratch database OIDs. The test
+  containers used read-only source mounts and a private namespace.
+  **PASS for offline preparation. Live validation remains BLOCKED.
+  RM0 spent.**
