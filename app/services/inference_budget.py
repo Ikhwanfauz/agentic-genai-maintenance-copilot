@@ -3,13 +3,14 @@ from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
+from pydantic import ValidationError
 from sqlalchemy import case, func, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.llm.usage import ProviderUsage
-from app.models.agent_log import AgentRun
+from app.models.agent_log import AgentRun, ToolCall
 from app.models.enums import AgentRunStatus
 from app.models.inference_budget import (
     InferenceBudgetDay,
@@ -18,7 +19,16 @@ from app.models.inference_budget import (
     ReservationState,
 )
 from app.models.model_usage import ModelCallAttempt
-from app.schemas.inference_budget import BudgetPolicy, ReservationRequest, VerifiedResolution
+from app.schemas.asset import AssetDetailsOutput
+from app.schemas.inference_budget import (
+    CANARY_ASSET_CODE,
+    CANARY_SCOPE_PREFIX,
+    CANARY_TOOL_NAME,
+    BudgetPolicy,
+    ReservationRequest,
+    SyntheticCanaryPermit,
+    VerifiedResolution,
+)
 from app.schemas.model_usage import COUNTER_VERSION, PriceProfile, Purpose
 from app.services.model_usage import settle_model_call, start_model_call
 
@@ -51,10 +61,14 @@ class BudgetReservations:
         session_factory: Callable[[], Session],
         policy: BudgetPolicy | None,
         model_settings: Settings,
+        *,
+        canary_permit: SyntheticCanaryPermit | None = None,
     ) -> None:
         self.session_factory = session_factory
         self.policy = policy
         self.model_settings = model_settings
+        self.canary_permit = canary_permit
+        self._claimed_canary = False
 
     @contextmanager
     def _transaction(self) -> Iterator[tuple[Session, InferenceBudgetState]]:
@@ -92,6 +106,103 @@ class BudgetReservations:
         if budget.paused_at is not None:
             raise BudgetDenied("Inference budget admission is paused.")
         return policy
+
+    def _canary_approval(self, budget: InferenceBudgetState, run_id: str, now: datetime) -> None:
+        permit = self.canary_permit
+        if (
+            permit is None
+            or not permit.enabled
+            or permit.scope != budget.scope
+            or permit.run_id != run_id
+            or permit.evidence_reference() != budget.opening_evidence_ref
+            or now >= min(permit.expires_at, permit.quota_window_ends_at)
+            or now.date() != budget.opening_utc_day
+            or permit.available_requests < len(permit.stages)
+            or permit.available_tokens < permit.combined_token_bound
+            or self.model_settings.app_env != "test"
+            or self.model_settings.llm_provider != "groq"
+            or self.model_settings.llm_model != permit.model
+        ):
+            raise BudgetDenied("Synthetic canary permit is missing, invalid or unavailable.")
+
+    def claim_canary_run(self, run: AgentRun) -> None:
+        with self._transaction() as (database, budget):
+            self._active_policy(budget)
+            now = _database_now(database)
+            self._canary_approval(budget, run.id, now)
+            if database.scalar(select(AgentRun.id).limit(1)) is not None:
+                raise BudgetDenied("The disposable canary run has already been claimed.")
+            run.started_at = now
+            database.add(run)
+        self._claimed_canary = True
+
+    def _check_canary_stage(
+        self,
+        database: Session,
+        budget: InferenceBudgetState,
+        request: ReservationRequest,
+        purpose: Purpose,
+        now: datetime,
+        *,
+        authorizing: bool = False,
+    ) -> None:
+        if not budget.scope.startswith(CANARY_SCOPE_PREFIX) and self.canary_permit is None:
+            return
+        self._canary_approval(budget, request.run_id, now)
+        permit = self.canary_permit
+        if (
+            not self._claimed_canary
+            or purpose not in permit.stages
+            or request.input_token_bound != permit.input_token_bound
+            or request.output_token_cap != permit.output_token_cap
+        ):
+            raise BudgetDenied("Canary stage does not match its claimed authorization.")
+        attempts = database.scalars(
+            select(ModelCallAttempt).where(ModelCallAttempt.run_id == request.run_id)
+        ).all()
+        same_stage = [attempt.task_id for attempt in attempts if attempt.purpose == purpose]
+        if same_stage != ([request.task_id] if authorizing else []):
+            raise BudgetDenied("Canary stage already consumed or missing.")
+        if purpose == "synthesis":
+            self._require_canary_investigation(database, request.run_id, attempts)
+
+    def _require_canary_investigation(
+        self, database: Session, run_id: str, attempts: list[ModelCallAttempt]
+    ) -> None:
+        first = [attempt for attempt in attempts if attempt.purpose == "investigation"]
+        if len(first) != 1:
+            raise BudgetDenied("Canary synthesis requires a verified investigation.")
+        attempt = first[0]
+        hold = database.get(InferenceBudgetReservation, (run_id, attempt.task_id))
+        tools = database.scalars(select(ToolCall).where(ToolCall.run_id == run_id)).all()
+        if (
+            hold is None
+            or hold.state != ReservationState.SETTLED
+            or hold.resolution_id is not None
+            or hold.result_at is None
+            or attempt.outcome != "returned"
+            or self._rated_amount(attempt, hold) != hold.charge_usd
+            or attempt.input_tokens is None
+            or attempt.output_tokens is None
+            or attempt.total_tokens != attempt.input_tokens + attempt.output_tokens
+            or len(tools) != 1
+        ):
+            raise BudgetDenied("Canary synthesis requires a verified investigation.")
+        tool = tools[0]
+        if (
+            tool.tool_name != CANARY_TOOL_NAME
+            or tool.status != "succeeded"
+            or tool.is_state_changing
+            or tool.approval_id is not None
+            or tool.arguments_json != {"asset_code": CANARY_ASSET_CODE}
+        ):
+            raise BudgetDenied("Canary synthesis requires a verified tool result.")
+        try:
+            result = AssetDetailsOutput.model_validate(tool.result_json)
+        except ValidationError:
+            raise BudgetDenied("Canary synthesis requires a verified tool result.") from None
+        if result.asset_code != CANARY_ASSET_CODE:
+            raise BudgetDenied("Canary synthesis requires a verified tool result.")
 
     @staticmethod
     def _day(
@@ -161,6 +272,7 @@ class BudgetReservations:
                 raise BudgetDenied("The budget day changed before reservation.")
             if run.status != AgentRunStatus.RUNNING:
                 raise BudgetDenied("Only a running investigation can reserve inference.")
+            self._check_canary_stage(database, budget, request, purpose, now)
             if database.get(ModelCallAttempt, (run.id, request.task_id)) is not None:
                 raise BudgetDenied("The model task was already attempted or reserved.")
 
@@ -228,6 +340,13 @@ class BudgetReservations:
         with self._locked_reservation(run_id, task_id) as (database, budget, _, run, reservation):
             policy = self._active_policy(budget)
             now = _database_now(database)
+            if budget.scope.startswith(CANARY_SCOPE_PREFIX) or self.canary_permit is not None:
+                attempt = database.get(ModelCallAttempt, (run_id, task_id))
+                if request is None or attempt is None:
+                    raise BudgetDenied("Canary dispatch requires the exact stage reservation.")
+                self._check_canary_stage(
+                    database, budget, request, attempt.purpose, now, authorizing=True
+                )
             if (
                 reservation.state != ReservationState.RESERVED
                 or reservation.policy_version != policy.version

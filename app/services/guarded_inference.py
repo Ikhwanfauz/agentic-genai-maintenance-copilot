@@ -4,6 +4,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import ROUND_CEILING
+from hashlib import sha256
 
 import httpx
 from langchain_core.messages import BaseMessage
@@ -21,7 +22,12 @@ from app.llm.groq_wire import (
 )
 from app.llm.provider import _build_azure_v1_base_url
 from app.llm.usage import MILLION, ProviderUsage, capture_request, captured_usage
-from app.schemas.inference_budget import GuardedInferenceProfile, ReservationRequest
+from app.schemas.inference_budget import (
+    CANARY_SCOPE_PREFIX,
+    GuardedInferenceProfile,
+    ReservationRequest,
+    SyntheticCanaryPermit,
+)
 from app.schemas.model_usage import COST_QUANTUM, PriceProfile, Purpose
 from app.services.inference_budget import BudgetDenied, BudgetReservations, BudgetUnavailable
 
@@ -40,6 +46,26 @@ CHAT_FIELDS = frozenset(
     }
 )
 OPENAI_CHAT = httpx.URL("https://api.openai.com/v1/chat/completions")
+
+
+def synthetic_configuration_digest(
+    settings: Settings, price: PriceProfile, tools: tuple[dict, ...]
+) -> str:
+    scope = settings.llm_budget_policy
+    profile = settings.llm_guarded_profile
+    payload = {
+        "provider": settings.llm_provider,
+        "model": settings.llm_model,
+        "reasoning": settings.llm_reasoning_effort,
+        "timeout_seconds": settings.llm_timeout_seconds,
+        "policy": scope.model_dump(mode="json") if scope else None,
+        "profile": profile.model_dump(mode="json") if profile else None,
+        "price": price.model_dump(mode="json"),
+        "tools": tools,
+        "diagnosis": diagnosis_response_format(),
+    }
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return sha256(canonical.encode()).hexdigest()
 
 
 @dataclass
@@ -64,11 +90,15 @@ class GuardedInference(httpx.BaseTransport):
         fixture_transport: httpx.MockTransport | None = None,
         *,
         groq_tools: tuple[dict, ...] = (),
+        canary_permit: SyntheticCanaryPermit | None = None,
     ) -> None:
         self.settings = settings
-        self.budget = BudgetReservations(sessions, settings.llm_budget_policy, settings)
+        self.budget = BudgetReservations(
+            sessions, settings.llm_budget_policy, settings, canary_permit=canary_permit
+        )
         self.fixture_transport = fixture_transport
         self.groq_tools = groq_tools
+        self.canary_permit = canary_permit
         self._task: ContextVar[_Task | None] = ContextVar("guarded_inference_task", default=None)
 
     def approved(self) -> tuple[GuardedInferenceProfile, PriceProfile]:
@@ -82,6 +112,15 @@ class GuardedInference(httpx.BaseTransport):
             raise BudgetUnavailable(
                 "Explicit guarded inference approval is required for this runtime."
             )
+        is_canary_scope = self.settings.llm_budget_policy.scope.startswith(CANARY_SCOPE_PREFIX)
+        if is_canary_scope and (
+            self.canary_permit is None or type(self.fixture_transport) is not httpx.MockTransport
+        ):
+            raise BudgetUnavailable(
+                "A synthetic canary permit and exact mock transport are required."
+            )
+        if self.canary_permit is not None and not is_canary_scope:
+            raise BudgetUnavailable("Canary permit requires its isolated synthetic budget scope.")
         matches = [
             price
             for price in self.settings.llm_price_profiles
@@ -233,6 +272,8 @@ class GuardedInference(httpx.BaseTransport):
             raise BudgetDenied(
                 "The final model request does not match its approved model or token limits."
             )
+        if self.canary_permit is not None:
+            self._verify_canary_wire(request, task)
         price = task.price
         input_rate = max(price.input_usd_per_million, price.cache_read_usd_per_million)
         if price.cache_write_mode == "surcharge":
@@ -266,6 +307,8 @@ class GuardedInference(httpx.BaseTransport):
             pricing_window=(price.effective_on, task.profile.approval_through),
             run_deadline_seconds=task.profile.inference_deadline_seconds,
         )
+        if self.canary_permit is not None:
+            self._verify_canary_wire(request, task)
         task.dispatched = True
         capture_request(request)
         if groq:
@@ -284,6 +327,33 @@ class GuardedInference(httpx.BaseTransport):
                 response.close()
                 raise BudgetDenied("The Groq fixture response could not be safely used.")
         return response
+
+    def _verify_canary_wire(self, request: httpx.Request, task: _Task) -> None:
+        permit = self.canary_permit
+        if permit is None or task.purpose not in permit.stages:
+            raise BudgetDenied("Missing synthetic canary stage approval.")
+        digest = (
+            permit.investigation_body_digest
+            if task.purpose == "investigation"
+            else permit.synthesis_body_digest
+        )
+        now = datetime.now(UTC)
+        if (
+            not permit.enabled
+            or task.run_id != permit.run_id
+            or now >= min(permit.expires_at, permit.quota_window_ends_at)
+            or now.date() != task.profile.approval_through
+            or str(request.url) != permit.endpoint
+            or task.price.model != permit.model
+            or task.price.tier != permit.tier
+            or task.profile.input_token_ceiling != permit.input_token_bound
+            or task.profile.output_token_cap != permit.output_token_cap
+            or sha256(request.content).hexdigest() != digest
+            or synthetic_configuration_digest(self.settings, task.price, self.groq_tools)
+            != permit.configuration_digest
+            or type(self.fixture_transport) is not httpx.MockTransport
+        ):
+            raise BudgetDenied("Final request does not match the synthetic canary permit.")
 
     def _allowed_groq_stage(self, payload: dict, task: _Task) -> bool:
         if (

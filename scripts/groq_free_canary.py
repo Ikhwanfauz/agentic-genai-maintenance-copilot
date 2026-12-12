@@ -8,7 +8,6 @@ import re
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from threading import Event, Lock
-from uuid import uuid4
 
 import httpx
 from langchain_core.messages import AIMessage, ToolMessage
@@ -32,20 +31,23 @@ from app.llm.groq_wire import GROQ_CHAT_URL, GROQ_MODEL, GROQ_TIER, diagnosis_re
 from app.llm.provider import create_chat_model
 from app.llm.usage import capture_response
 from app.models.agent_log import AgentRun
-from app.models.asset import Asset
-from app.models.inference_budget import (
-    InferenceBudgetDay,
-    InferenceBudgetReservation,
-    InferenceBudgetState,
-)
+from app.models.inference_budget import InferenceBudgetReservation
 from app.models.model_usage import ModelCallAttempt
 from app.models.principal import Principal
 from app.models.work_order import WorkOrder
 from app.schemas.asset import AssetDetailsInput
 from app.schemas.diagnosis import InvestigationOutcome
-from app.schemas.inference_budget import BudgetPolicy, GuardedInferenceProfile
+from app.schemas.inference_budget import (
+    CANARY_ASSET_CODE,
+    CANARY_TOOL_NAME,
+    BudgetPolicy,
+    GuardedInferenceProfile,
+    SyntheticCanaryPermit,
+)
 from app.schemas.model_usage import COUNTER_VERSION, PriceProfile
+from app.schemas.observability import ToolCallRecordInput
 from app.services.guarded_inference import GuardedInference
+from app.services.observability import record_tool_call
 from app.tools.asset import get_asset_details
 
 MAX_SENDS = 2
@@ -54,8 +56,9 @@ OUTPUT_CAP = 512
 TOTAL_RESERVED_TOKENS = 7168
 MOCK_FRAMING_TOKENS = 256
 MAX_BODY_BYTES = 3 * (INPUT_BOUND - MOCK_FRAMING_TOKENS)
-ASSET_CODE = "MCV7-001"
-TOOL_NAME = "get_asset_details"
+ASSET_CODE = CANARY_ASSET_CODE
+TOOL_NAME = CANARY_TOOL_NAME
+QUESTION = "Check the synthetic pump's identity."
 PRICE_VERSION = "synthetic-groq-canary-v1"
 POLICY = BudgetPolicy(
     scope=PRICE_VERSION,
@@ -184,7 +187,7 @@ class CanaryFixture:
         )
 
 
-def verified_engine() -> Engine:
+def _verified_scratch_identity() -> Engine:
     url = make_url(os.environ["GROQ_CANARY_SCRATCH_URL"])
     fingerprint = tuple(
         os.environ[f"GROQ_CANARY_{field}"] for field in ("CLUSTER", "OID", "MARKER")
@@ -216,11 +219,21 @@ def verified_engine() -> Engine:
             ).one()
             if actual != (url.database, url.username, url.host, url.port, *fingerprint):
                 raise CanaryDenied("Disposable PostgreSQL identity mismatch.")
-            if db.execute(text("SELECT version_num FROM alembic_version")).all() != [
-                ("2ad6f90ce481",)
-            ]:
+    except BaseException:
+        engine.dispose()
+        raise
+    return engine
+
+
+def verified_engine() -> Engine:
+    engine = _verified_scratch_identity()
+    try:
+        with engine.connect() as db:
+            db.execute(text("SET TRANSACTION READ ONLY"))
+            revisions = db.execute(text("SELECT version_num FROM alembic_version")).all()
+            if revisions != [("2ad6f90ce481",)]:
                 raise CanaryDenied("Expected scratch schema is unavailable.")
-        if not postgres_checkpoint_is_ready(url.render_as_string(hide_password=False)):
+        if not postgres_checkpoint_is_ready(engine.url.render_as_string(hide_password=False)):
             raise CanaryDenied("Scratch checkpoint storage is unavailable.")
     except BaseException:
         engine.dispose()
@@ -228,7 +241,7 @@ def verified_engine() -> Engine:
     return engine
 
 
-def _settings(today: date) -> Settings:
+def _settings(today: date, scope: str) -> Settings:
     price = PriceProfile(
         version=PRICE_VERSION,
         effective_on=today,
@@ -250,7 +263,7 @@ def _settings(today: date) -> Settings:
         llm_reasoning_effort="low",
         groq_api_key=SecretStr("offline-canary-placeholder"),
         llm_price_profiles=[price],
-        llm_budget_policy=POLICY,
+        llm_budget_policy=POLICY.model_copy(update={"scope": scope}),
         llm_guarded_profile=GuardedInferenceProfile(
             price_version=PRICE_VERSION,
             approval_through=today,
@@ -267,63 +280,37 @@ def run_canary(*, synthetic: bool = False) -> dict:
         raise CanaryDenied("Explicit synthetic enablement is required.")
     if "GROQ_API_KEY" in os.environ:
         raise CanaryDenied("Remove GROQ_API_KEY from the offline runner environment.")
+    raw_permit = os.getenv("GROQ_CANARY_PERMIT_JSON")
+    if not raw_permit:
+        raise CanaryDenied("A pre-provisioned synthetic canary permit is required.")
+    permit = SyntheticCanaryPermit.model_validate_json(raw_permit)
+    if not permit.enabled or datetime.now(UTC) >= min(
+        permit.expires_at, permit.quota_window_ends_at
+    ):
+        raise CanaryDenied("Synthetic canary permit is disabled or expired.")
     engine = verified_engine()
     try:
-        return _run_verified(engine)
+        return _run_verified(engine, permit)
     finally:
         engine.dispose()
 
 
-def _run_verified(engine: Engine) -> dict:
+def _run_verified(engine: Engine, permit: SyntheticCanaryPermit) -> dict:
     sessions = sessionmaker(engine)
     today = datetime.now(UTC).date()
-    settings = _settings(today)
-    state = create_initial_state(
-        "Check the synthetic pump's identity.", ASSET_CODE, max_iterations=2
-    )
-    owner, run_id = str(uuid4()), state["run_id"]
-    with sessions.begin() as db:
-        if any(
-            db.scalar(select(model).limit(1))
-            for model in (InferenceBudgetState, AgentRun, Asset, Principal, WorkOrder)
-        ):
-            raise CanaryDenied("Use a fresh, unused scratch database.")
-        db.add(Principal(id=owner, issuer="synthetic-canary", subject=owner, role="operator"))
-        db.add(
-            Asset(
-                asset_code=ASSET_CODE,
-                name="Synthetic canary pump",
-                asset_type="pump",
-                status="operational",
-                criticality="low",
-                location="Synthetic test",
+    settings = _settings(today, permit.scope)
+    run_id = permit.run_id
+    state = create_initial_state(QUESTION, ASSET_CODE, max_iterations=2, run_id=run_id)
+    with sessions() as db:
+        owners = db.scalars(
+            select(Principal.id).where(
+                Principal.issuer == "synthetic-canary",
+                Principal.role == "operator",
+                Principal.active.is_(True),
             )
-        )
-        db.add(
-            InferenceBudgetState(
-                id=1,
-                scope=POLICY.scope,
-                policy_version=POLICY.version,
-                per_run_usd=POLICY.per_run_usd,
-                daily_usd=POLICY.daily_usd,
-                lease_seconds=POLICY.lease_seconds,
-                opening_evidence_ref=PRICE_VERSION,
-                opening_utc_day=today,
-                outstanding_usd=Decimal(0),
-            )
-        )
-        db.flush()
-        db.add(InferenceBudgetDay(budget_id=1, utc_day=today, settled_usd=Decimal(0)))
-        db.add(
-            AgentRun(
-                id=run_id,
-                thread_id=run_id,
-                owner_id=owner,
-                checkpoint_backend="postgres",
-                usage_accounting_version=COUNTER_VERSION,
-                user_query=state["user_query"],
-            )
-        )
+        ).all()
+        if len(owners) != 1 or db.scalar(select(WorkOrder.id).limit(1)) is not None:
+            raise CanaryDenied("Expected a pre-provisioned synthetic owner and no work orders.")
 
     def lookup(asset_code: str) -> dict:
         if asset_code != ASSET_CODE:
@@ -335,15 +322,24 @@ def _run_verified(engine: Engine) -> dict:
                 )
             )
 
-    tool = StructuredTool.from_function(
-        lookup,
-        name=TOOL_NAME,
-        description="Read details for the synthetic canary pump.",
-        args_schema=AssetDetailsInput,
-    )
+    tool = canary_tool(lookup)
     fixture = CanaryFixture(armed=True)
     guard = GuardedInference(
-        settings, sessions, httpx.MockTransport(fixture), groq_tools=(convert_to_openai_tool(tool),)
+        settings,
+        sessions,
+        httpx.MockTransport(fixture),
+        groq_tools=(convert_to_openai_tool(tool),),
+        canary_permit=permit,
+    )
+    guard.budget.claim_canary_run(
+        AgentRun(
+            id=run_id,
+            thread_id=run_id,
+            owner_id=owners[0],
+            checkpoint_backend="postgres",
+            usage_accounting_version=COUNTER_VERSION,
+            user_query=QUESTION,
+        )
     )
     try:
         with httpx.Client(
@@ -367,12 +363,28 @@ def _run_verified(engine: Engine) -> dict:
                     or not call["id"]
                 ):
                     raise CanaryDenied("Canary tool arguments were not authorized.")
+                started = datetime.now(UTC)
+                payload = tool.invoke(args)
                 result = ToolMessage(
-                    name=TOOL_NAME, tool_call_id=call["id"], content=json.dumps(tool.invoke(args))
+                    name=TOOL_NAME, tool_call_id=call["id"], content=json.dumps(payload)
                 )
                 evidence = collect_tool_evidence(result)
                 if len(evidence) != 1 or evidence[0].asset_code != ASSET_CODE:
                     raise CanaryDenied("Canary did not collect the expected local evidence.")
+                with sessions() as db:
+                    record_tool_call(
+                        db,
+                        ToolCallRecordInput(
+                            run_id=run_id,
+                            tool_name=TOOL_NAME,
+                            arguments_json=args,
+                            result_json=payload,
+                            status="succeeded",
+                            started_at=started,
+                            completed_at=datetime.now(UTC),
+                            latency_ms=0,
+                        ),
+                    )
                 # Groq rejects messages[].name on the wire. The evidence ledger keeps the tool name.
                 return {
                     "messages": [reply, result.model_copy(update={"name": None})],
@@ -439,6 +451,15 @@ def _run_verified(engine: Engine) -> dict:
         "settled": len(holds),
         "work_orders": 0,
     }
+
+
+def canary_tool(lookup) -> StructuredTool:
+    return StructuredTool.from_function(
+        lookup,
+        name=TOOL_NAME,
+        description="Read details for the synthetic canary pump.",
+        args_schema=AssetDetailsInput,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
