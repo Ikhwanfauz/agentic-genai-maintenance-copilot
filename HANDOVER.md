@@ -3855,3 +3855,99 @@ financial ceiling. Separately verify deployed egress cutoff, provider Free
 entitlement, live token and quota bounds, and obtain explicit owner approval
 before any live canary. Zero live inference, RM0 spent, no deployment, and no
 Git commit in Batch 2. Project Manager review remains pending.
+
+## M7.2C.5 — Stage A-only offline pilot
+
+Implementation baseline `5168e8b055910fd42fe8605d85f75af09f2948e9` on
+`upgrade/v2`. The separate `scripts/groq_stage_a_offline_pilot.py` starts
+disabled. It requires `--offline`, a pre-provisioned synthetic permit, the
+matching fake TLS CA, and a verified private scratch database. It rejects an
+ambient Groq key and has no live provider option. Keep the original mock-only
+A → tool → B runner and provider factory intact.
+
+- An existing M5 PostgreSQL budget row pins the permit digest. Its lock
+  serializes claims against the scratch run and attempt tables. The only
+  authorized stage is `investigation`. The original M5 run prerequisites
+  still apply, including a pre-provisioned synthetic owner and the SQL
+  PostgreSQL run binding. The pilot creates no LangGraph checkpoints and
+  invokes neither the tool nor synthesis. It creates no work orders.
+- The permit pins the method, exact path and body digest, fixed model and
+  `on_demand` tier, private numeric relay address, fake TLS hostname, CA digest,
+  configuration and synthetic quota evidence. It reserves 3,072 synthetic
+  input plus 512 completion tokens. Both minute and day request and token
+  capacities must cover the one send. Expiry and request checks run again
+  after the durable dispatch transition and after the TLS handshake, before
+  the HTTP body can be sent. The direct TLS client verifies the
+  hostname with only the approved fixture CA and uses no redirect, retry,
+  proxy or fallback. Synthetic pricing and quota do not constitute provider
+  evidence.
+- A known result settles through M5 once. An ambiguous send leaves an
+  `unresolved` hold, or a `dispatch_authorized` state that retains exposure
+  when the process dies before it can record uncertainty. Preserve either
+  state on restart. Canceling a known-unsent monetary hold cannot reopen
+  the permit or stage.
+
+### Run and rollback
+
+Use the preverified cached images and local test dependencies only. From
+PowerShell in the V2 repository, the focused commands are:
+
+```powershell
+& .venv/Scripts/python.exe -m pytest -q -p no:cacheprovider tests/test_groq_stage_a_offline_pilot.py
+$env:RUN_GROQ_STAGE_A_TLS_TESTS = '1'
+try {
+    & .venv/Scripts/python.exe -m pytest -q -s --tb=short -p no:cacheprovider tests/test_groq_canary_network.py::test_stage_a_tls_cutoff_and_durable_dispatch
+} finally {
+    Remove-Item Env:RUN_GROQ_STAGE_A_TLS_TESTS -ErrorAction SilentlyContinue
+}
+```
+
+The Stage A fixture uses two internal bridges, a fixed-destination relay,
+a fake TLS provider and a runner sharing a disposable PostgreSQL container's
+namespace. PostgreSQL listens on loopback port `15432` only. No ports are
+published. The integration fixture creates the applicable existing ORM
+tables in empty databases without running Alembic.
+
+### Verified results
+
+- The final Stage A integration matrix passed in 412.34 seconds on local
+  Docker Desktop Linux Engine 29.6.1. Fixture `mcv2-groq-cutoff-8bf7e692fb83`
+  verified role `maintenance_v2_canary`, loopback port `15432`, cluster ID,
+  attested scratch names, OIDs and markers. The fixture removed its four
+  containers, two bridges, sole volume, and all 17 verified databases.
+- The fake provider recorded zero receipts before the relay, one for the
+  two-process race, nine across all independent test scopes before the final
+  cutoff, and zero additional receipts after cutoff with a fresh permit.
+  Direct access, the alternate relay port and two mapped host-gateway
+  addresses were denied. Wrong hostname and untrusted issuer produced zero
+  HTTP receipts. The existing HTTP-only Batch 2 fixture separately passed;
+  its `host.docker.internal` DNS alias remained unresolved.
+- Crash injection before send and after fake-provider receipt retained the
+  durable dispatch hold, with zero resends on restart. Expiry after SQL
+  authorization and expiry during TLS each produced zero HTTP receipts.
+  Missing or inconsistent usage, response loss, timeout, malformed replies,
+  and settlement failure did not reopen the slot. Unsent cancellation and
+  simulated quota and UTC rollover did not restore authorization.
+- Final focused offline suite: **132 passed, 0 failed, 39 opt-in skips**.
+  Both Docker cases and two unchanged Batch 1 PostgreSQL cases (two-stage
+  success and claim contention) passed in separate runs. The other 35
+  PostgreSQL skips were not run. Existing model-usage regressions used
+  pytest-temporary SQLite. Pilot and PostgreSQL write tests used only the
+  attested disposable clusters. Ruff lint, formatting and Git whitespace
+  checks passed. Early failed attempts exposed fixture setup and M5 input
+  prerequisites. These were corrected within scope and disposed of using
+  the same ownership checks.
+
+Keep the pilot disabled for rollback. Stop the labeled relay independently
+and preserve run claims, reservations and any unresolved accounting.
+An accepted request may finish after cutoff. For interrupted test cleanup,
+verify exact container and network identities and membership, scratch volume
+ownership, and database names, OIDs and markers before removing resources.
+Leave ambiguous resources for owner review. Code rollback needs no database
+downgrade.
+
+Live dispatch is a separate approval gate. It requires verified Free
+entitlement and fee behavior, provider-supported bounds and reasoning usage
+semantics for the exact wire request, fresh quota headroom, a dedicated
+revocable credential, and separate verification of the actual HTTPS egress
+and cutoff. The public recruiter demo remains outside this batch.

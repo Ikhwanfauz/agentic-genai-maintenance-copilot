@@ -24,9 +24,11 @@ from app.schemas.inference_budget import (
     CANARY_ASSET_CODE,
     CANARY_SCOPE_PREFIX,
     CANARY_TOOL_NAME,
+    STAGE_A_SCOPE_PREFIX,
     BudgetPolicy,
     ReservationRequest,
     SyntheticCanaryPermit,
+    SyntheticStageAPermit,
     VerifiedResolution,
 )
 from app.schemas.model_usage import COUNTER_VERSION, PriceProfile, Purpose
@@ -62,7 +64,7 @@ class BudgetReservations:
         policy: BudgetPolicy | None,
         model_settings: Settings,
         *,
-        canary_permit: SyntheticCanaryPermit | None = None,
+        canary_permit: SyntheticCanaryPermit | SyntheticStageAPermit | None = None,
     ) -> None:
         self.session_factory = session_factory
         self.policy = policy
@@ -109,6 +111,19 @@ class BudgetReservations:
 
     def _canary_approval(self, budget: InferenceBudgetState, run_id: str, now: datetime) -> None:
         permit = self.canary_permit
+        if isinstance(permit, SyntheticStageAPermit):
+            if (
+                permit.scope != budget.scope
+                or permit.run_id != run_id
+                or permit.evidence_reference() != budget.opening_evidence_ref
+                or now.date() != budget.opening_utc_day
+                or not permit.admits_at(now)
+                or self.model_settings.app_env != "test"
+                or self.model_settings.llm_provider != "groq"
+                or self.model_settings.llm_model != permit.model
+            ):
+                raise BudgetDenied("Synthetic Stage A permit is missing, invalid or unavailable.")
+            return
         if (
             permit is None
             or not permit.enabled
@@ -146,13 +161,17 @@ class BudgetReservations:
         *,
         authorizing: bool = False,
     ) -> None:
-        if not budget.scope.startswith(CANARY_SCOPE_PREFIX) and self.canary_permit is None:
+        if (
+            not budget.scope.startswith((CANARY_SCOPE_PREFIX, STAGE_A_SCOPE_PREFIX))
+            and self.canary_permit is None
+        ):
             return
         self._canary_approval(budget, request.run_id, now)
         permit = self.canary_permit
         if (
             not self._claimed_canary
-            or purpose not in permit.stages
+            or purpose
+            not in ((permit.stage,) if isinstance(permit, SyntheticStageAPermit) else permit.stages)
             or request.input_token_bound != permit.input_token_bound
             or request.output_token_cap != permit.output_token_cap
         ):
@@ -340,7 +359,10 @@ class BudgetReservations:
         with self._locked_reservation(run_id, task_id) as (database, budget, _, run, reservation):
             policy = self._active_policy(budget)
             now = _database_now(database)
-            if budget.scope.startswith(CANARY_SCOPE_PREFIX) or self.canary_permit is not None:
+            if (
+                budget.scope.startswith((CANARY_SCOPE_PREFIX, STAGE_A_SCOPE_PREFIX))
+                or self.canary_permit is not None
+            ):
                 attempt = database.get(ModelCallAttempt, (run_id, task_id))
                 if request is None or attempt is None:
                     raise BudgetDenied("Canary dispatch requires the exact stage reservation.")

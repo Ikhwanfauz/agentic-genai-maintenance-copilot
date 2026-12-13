@@ -1,10 +1,10 @@
 import json
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, IPvAnyAddress
 
 Amount = Annotated[Decimal, Field(ge=0, max_digits=24, decimal_places=12)]
 PositiveAmount = Annotated[Decimal, Field(gt=0, max_digits=24, decimal_places=12)]
@@ -14,6 +14,8 @@ Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 CANARY_SCOPE_PREFIX = "synthetic-canary-"
 CANARY_ASSET_CODE = "MCV7-001"
 CANARY_TOOL_NAME = "get_asset_details"
+STAGE_A_SCOPE_PREFIX = "synthetic-stage-a-"
+STAGE_A_TLS_NAME = "stage-a-fixture.invalid"
 
 
 class SyntheticCanaryPermit(BaseModel):
@@ -43,6 +45,54 @@ class SyntheticCanaryPermit(BaseModel):
     def evidence_reference(self) -> str:
         canonical = json.dumps(self.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
         return "mock-permit:" + sha256(canonical.encode()).hexdigest()
+
+
+class SyntheticStageAPermit(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    enabled: bool
+    proof_kind: Literal["synthetic-stage-a-tls-v1"]
+    scope: Annotated[str, Field(pattern=r"^synthetic-stage-a-[0-9a-f]{8}$")]
+    run_id: Identifier
+    expires_at: AwareDatetime
+    stage: Literal["investigation"]
+    attempts: Literal[1]
+    model: Literal["openai/gpt-oss-20b"]
+    tier: Literal["on_demand"]
+    method: Literal["POST"]
+    path: Literal["/openai/v1/chat/completions"]
+    relay_ip: IPvAnyAddress
+    relay_port: Literal[18443]
+    tls_name: Literal["stage-a-fixture.invalid"]
+    ca_digest: Digest
+    body_digest: Digest
+    configuration_digest: Digest
+    input_token_bound: Literal[3072]
+    output_token_cap: Literal[512]
+    quota_observed_at: AwareDatetime
+    minute_ends_at: AwareDatetime
+    day_ends_at: AwareDatetime
+    remaining_minute_requests: int = Field(ge=0)
+    remaining_day_requests: int = Field(ge=0)
+    remaining_minute_tokens: int = Field(ge=0)
+    remaining_day_tokens: int = Field(ge=0)
+
+    def evidence_reference(self) -> str:
+        canonical = json.dumps(self.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+        return "mock-stage-a:" + sha256(canonical.encode()).hexdigest()
+
+    def admits_at(self, now: datetime) -> bool:
+        return (
+            self.enabled
+            and self.quota_observed_at <= now < self.quota_observed_at + timedelta(seconds=60)
+            and now.astimezone(UTC).date() == self.quota_observed_at.astimezone(UTC).date()
+            and now < self.minute_ends_at <= self.quota_observed_at + timedelta(minutes=1)
+            and now < self.day_ends_at <= self.quota_observed_at + timedelta(days=1)
+            and now < self.expires_at
+            and min(self.remaining_minute_requests, self.remaining_day_requests) >= self.attempts
+            and min(self.remaining_minute_tokens, self.remaining_day_tokens)
+            >= self.input_token_bound + self.output_token_cap
+        )
 
 
 class BudgetPolicy(BaseModel):
