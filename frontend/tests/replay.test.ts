@@ -5,6 +5,37 @@ import { replayAsset, replaySections, stories } from "../lib/replay.ts";
 
 const source = JSON.parse(readFileSync(new URL("../../data/evaluation/v7_core.json", import.meta.url), "utf8"));
 const fixtureRegistry = readFileSync(new URL("../../app/evaluation/fixture_registry.py", import.meta.url), "utf8");
+const landing = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
+const demo = readFileSync(new URL("../app/demo/page.tsx", import.meta.url), "utf8");
+const shell = readFileSync(new URL("../components/site-shell.tsx", import.meta.url), "utf8");
+const replay = readFileSync(new URL("../components/replay.tsx", import.meta.url), "utf8");
+
+test("the public replay is distinct from the invite-only workspace", () => {
+  assert.match(landing, /className="button primary" href="\/demo">Open public demo/);
+  assert.match(landing, /Recorded synthetic replay .* No sign-in required/);
+  assert.match(landing, /href="\/login">Invite-only sign-in/);
+  assert.match(shell, /href="#main-content">Skip to content/);
+  assert.match(shell, /<nav aria-label="Main navigation">/);
+  assert.match(shell, /href="\/demo" aria-current=\{page === "demo" \? "page" : undefined\}>Public demo/);
+  assert.match(shell, /href="\/login" aria-current=\{page === "login" \? "page" : undefined\}>Invite-only sign-in/);
+  for (const page of [landing, demo]) assert.match(page, /<main id="main-content"[^>]*tabIndex=\{-1\}/);
+});
+
+test("the walkthrough compares both recorded cases and identifies simulated decisions", () => {
+  assert.match(demo, /Recorded synthetic replay/);
+  assert.match(demo, /Opening this replay does not run live AI inference/);
+  assert.match(demo, /simulated in your browser and do not create work orders or operate equipment/);
+  assert.match(demo, /href="#demo-cases">Choose a case/);
+  assert.match(demo, /id="demo-cases" aria-label="P-101 replay cases" tabIndex=\{-1\}/);
+  assert.match(demo, /aria-labelledby="walkthrough-title"/);
+  assert.match(demo, /<ol[\s\S]*Grounded proposal[\s\S]*Evidence[\s\S]*Assessment and limits[\s\S]*Proposed work and decision[\s\S]*Insufficient evidence[\s\S]*<\/ol>/);
+  assert.match(demo, /<Replay \/>/);
+  assert.match(replay, /stories\.map[\s\S]*aria-pressed=\{caseIndex === index\}/);
+  assert.match(replay, />Simulate approval</);
+  assert.match(replay, />Simulate rejection</);
+  assert.match(replay, /No work order was created or changed/);
+  assert.doesNotMatch(demo + replay, /\bfetch\s*\(|\bXMLHttpRequest\b|\/api\/(?:backend|auth|workspace)/);
+});
 
 test("both replays match the committed scenario version, outcome and approval rules", () => {
   assert.deepEqual(stories.map(story => story.id), ["grounded", "insufficient"]);

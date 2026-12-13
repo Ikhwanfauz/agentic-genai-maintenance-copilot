@@ -18,8 +18,8 @@ export function SiteShell({ children, page }: {
             <a className="nav-signin" href="/login">Account &amp; sign out</a>
           </> : <>
             <a className="nav-overview" href="/#workflow">Workflow</a>
-            <a href="/demo" aria-current={page === "demo" ? "page" : undefined}>Explore demo</a>
-            <a className="nav-signin" href="/login" aria-current={page === "login" ? "page" : undefined}>Sign in</a>
+            <a href="/demo" aria-current={page === "demo" ? "page" : undefined}>Public demo</a>
+            <a className="nav-signin" href="/login" aria-current={page === "login" ? "page" : undefined}>Invite-only sign-in</a>
           </>}
         </nav>
       </div>
@@ -28,7 +28,7 @@ export function SiteShell({ children, page }: {
     <footer className="site-footer">
       <div className="container flex flex-wrap items-center justify-between gap-3">
         <span>Maintenance Copilot V2</span>
-        <span>{page === "home" || page === "demo" ? "Synthetic demonstration · Application-level decisions" : "Application-level decisions"}</span>
+        <span>{page === "home" || page === "demo" ? "Recorded synthetic replay · Simulated decisions" : "Application-level decisions"}</span>
       </div>
     </footer>
   </>;

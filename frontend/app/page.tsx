@@ -4,9 +4,9 @@ import { replayAsset, stories } from "../lib/replay";
 const preview = stories[0];
 const previewSources = ["Maintenance history", "Sensor analysis", "Engineering guidance"] as const;
 const workflow = [
-  ["Investigate", "Start with an asset and a maintenance question. Review its context, service history, sensor analysis and engineering guidance."],
-  ["Trace the evidence", "Follow citations to see what supports the diagnosis. When required evidence is missing, the investigation abstains."],
-  ["Review the proposal", "A Supervisor reviews the proposed work. The application records the Supervisor’s decision."],
+  ["Investigate with evidence", "The AI investigation brings together asset context, service history, sensor trends, and engineering guidance. Citations show what supports its assessment."],
+  ["Account for uncertainty", "See what the evidence supports and what remains uncertain. When required evidence is missing, the copilot abstains and proposes no work order."],
+  ["Require human review", "A Supervisor reviews proposed work before it can be approved. The workspace records the decision. Maintenance crews carry out any physical work separately."],
 ] as const;
 
 const architecture = [
@@ -23,12 +23,12 @@ export default function Landing() {
           <div className="hero-copy">
             <p className="eyebrow">Industrial maintenance investigation</p>
             <h1>Evidence-Grounded Intelligence. <span>Human-Approved Decisions.</span></h1>
-            <p className="hero-description">Review asset evidence, see what it supports, and decide whether to proceed with proposed work.</p>
+            <p className="hero-description">Investigate equipment issues such as rising pump vibration. Maintenance Copilot connects sensor trends, service history, and engineering guidance so teams can decide whether an inspection is warranted.</p>
             <div className="flex flex-wrap gap-3">
-              <a className="button primary" href="/demo">Explore demo <span aria-hidden="true">↗</span></a>
-              <a className="button secondary" href="/login">Sign in</a>
+              <a className="button primary" href="/demo">Open public demo <span aria-hidden="true">↗</span></a>
+              <a className="button secondary" href="/login">Invite-only sign-in</a>
             </div>
-            <p className="hero-note"><span className="signal-dot" /> Clickable synthetic replay · No sign-in required</p>
+            <p className="hero-note"><span className="signal-dot" /> Recorded synthetic replay · About two minutes · No sign-in required</p>
           </div>
           <section className="preview panel" aria-labelledby="preview-title">
             <header className="preview-top">
@@ -67,7 +67,7 @@ export default function Landing() {
       </section>
       <section className="container content-section architecture" aria-labelledby="architecture-title">
         <div><p className="eyebrow">Architecture</p><h2 id="architecture-title">Evidence, identity and decisions stay traceable</h2>
-          <p>The public replay runs from curated scenarios. Authenticated work uses a private API with server-side identity checks.</p>
+          <p>The public replay needs no sign-in. The invite-only workspace gives Operators access to their investigations and eligible Supervisors access to approval controls.</p>
         </div>
         <ul>
           {architecture.map(([title, role]) => <li key={title}><strong>{title}</strong><span>{role}</span></li>)}
