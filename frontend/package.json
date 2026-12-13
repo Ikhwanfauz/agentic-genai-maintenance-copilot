@@ -5,6 +5,8 @@
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1",
     "build": "next build",
+    "build:public": "node scripts/build-public.mjs",
+    "check:public": "node scripts/check-public-artifact.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/*.test.ts",
     "migrate:test": "node --env-file-if-exists=.env.local scripts/prepare-test-auth.ts",

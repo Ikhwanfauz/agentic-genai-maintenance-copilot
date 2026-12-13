@@ -13,6 +13,24 @@ npm run dev -- --port 13140
 
 Open [P-101 investigation case file](http://127.0.0.1:13140/demo). You can also follow **Open public demo** from the [landing page](http://127.0.0.1:13140/). If the port is in use, select a free loopback port and use that in the URL. The replay needs no account, backend service, database, or model credentials. **Invite-only sign-in** opens a separate protected workspace and is optional for this walkthrough.
 
+## Verify the public-only release candidate
+
+From `frontend/`, using the installed, lockfile-matched dependencies:
+
+```powershell
+npm run build:public -- --self-test
+npm run check:public -- '<verified build directory>'
+npm run check:public -- '<verified build directory>' --preview
+```
+
+Replace the placeholder with the directory printed by the build. Open the printed loopback preview URL. The preview serves `/`, `/demo`, and the verified static assets. Absent routes, including `/login`, `/dashboard`, and `/api`, return 404. Requests that could write data return 405. Use Ctrl+C to stop the preview.
+
+Only the verified directory's `out/` is the static artifact. Retain the source commit and `public-inventory.json` separately. The inventory records each output file's size and SHA-256, plus a checksum of the inventory. Keep `.next`, compiler diagnostics, and the temporary sources outside the artifact. The artifact has no protected workspace or live inference. The ordinary frontend build and invite-only workspace use their existing commands and routes.
+
+Verify checksums against the inventory from the same build. In repeated Windows builds, Next.js kept the same build ID but emitted different module IDs in two Webpack chunks, changing their hashes and the replay files that reference them. Byte-for-byte reproducibility across separate builds is still open.
+
+If a check fails, discard only the identified temporary build and rebuild from the last accepted commit. Do not serve a rejected output. The public export is a **local release candidate**. Hosting and publication require separate CEO approval.
+
 ## Two-minute walkthrough
 
 1. **0:00–0:20 · Start with Grounded proposal.** P-101 has rising vibration. The question is whether the available evidence warrants a controlled inspection.

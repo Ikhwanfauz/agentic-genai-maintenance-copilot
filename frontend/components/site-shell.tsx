@@ -13,13 +13,14 @@ export function SiteShell({ children, page }: {
           <span>Maintenance<span className="brand-accent"> Copilot</span></span>
         </a>
         <nav aria-label="Main navigation">
-          {page === "workspace" ? <>
+          {process.env.NEXT_PUBLIC_MAINTENANCE_REPLAY_EXPORT !== "1" && page === "workspace" ? <>
             <a href="/dashboard">Investigations</a>
             <a className="nav-signin" href="/login">Account &amp; sign out</a>
           </> : <>
             <a className="nav-overview" href="/#workflow">Workflow</a>
             <a href="/demo" aria-current={page === "demo" ? "page" : undefined}>Public demo</a>
-            <a className="nav-signin" href="/login" aria-current={page === "login" ? "page" : undefined}>Invite-only sign-in</a>
+            {process.env.NEXT_PUBLIC_MAINTENANCE_REPLAY_EXPORT !== "1" &&
+              <a className="nav-signin" href="/login" aria-current={page === "login" ? "page" : undefined}>Invite-only sign-in</a>}
           </>}
         </nav>
       </div>

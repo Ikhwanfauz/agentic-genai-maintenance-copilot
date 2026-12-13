@@ -26,7 +26,8 @@ export default function Landing() {
             <p className="hero-description">Investigate equipment issues such as rising pump vibration. Maintenance Copilot connects sensor trends, service history, and engineering guidance so teams can decide whether an inspection is warranted.</p>
             <div className="flex flex-wrap gap-3">
               <a className="button primary" href="/demo">Open public demo <span aria-hidden="true">↗</span></a>
-              <a className="button secondary" href="/login">Invite-only sign-in</a>
+              {process.env.NEXT_PUBLIC_MAINTENANCE_REPLAY_EXPORT !== "1" &&
+                <a className="button secondary" href="/login">Invite-only sign-in</a>}
             </div>
             <p className="hero-note"><span className="signal-dot" /> Recorded synthetic replay · About two minutes · No sign-in required</p>
           </div>
