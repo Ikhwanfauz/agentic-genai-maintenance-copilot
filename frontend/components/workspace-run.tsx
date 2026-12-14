@@ -266,8 +266,7 @@ export function WorkspaceRun({ id, initial, initialError, supervisor, approvalMf
         </div>}
         {supervisorPreview && proposal && <div className="reading-box mt-3">
           <h3>Contact Maintainer</h3>
-          <p>This is a read-only preview. Real Supervisor approval requires a separately authorized account and a current authenticator code.</p>
-          <p>Contact the maintainer for a guided approval demonstration.</p>
+          <p>Supervisor approval is protected by role-based authorization and time-based one-time password (TOTP) verification. To experience the complete approval workflow, please contact the project maintainer.</p>
         </div>}
         {supervisor && feedback && <div className="form-message" role={feedback.kind === "checking" ? "status" : "alert"}>
           <p>{feedback.message}</p>

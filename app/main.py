@@ -19,7 +19,9 @@ from app.agent.postgres_checkpoint import PostgresAgentGraph
 from app.agent.runtime import (
     AgentRuntime,
     open_agent_runtime,
+    open_recruiter_runtime,
 )
+from app.api.auth import RecruiterRunLimits
 from app.api.auth import router as auth_router
 from app.api.dependencies import get_application_graph
 from app.api.maintenance_lookup import router as maintenance_lookup_router
@@ -104,7 +106,22 @@ async def lifespan(
 def create_app(
     *,
     runtime_factory: AgentRuntimeFactory | None = None,
+    recruiter_run_limits: RecruiterRunLimits | None = None,
 ) -> FastAPI:
+    if recruiter_run_limits is not None and (
+        runtime_factory is not None
+        or settings.app_env != "test"
+        or settings.langgraph_checkpoint_backend != "postgres"
+        or any(
+            (
+                settings.openai_api_key,
+                settings.groq_api_key,
+                settings.azure_openai_api_key,
+                settings.azure_openai_endpoint,
+            )
+        )
+    ):
+        raise ValueError("Recruiter starts require an isolated offline PostgreSQL test runtime.")
     application = FastAPI(
         title=settings.app_name,
         version=settings.app_version,
@@ -112,7 +129,12 @@ def create_app(
     )
     application.state.agent_graph = None
     application.state.agent_runtime_context = None
-    application.state.agent_runtime_factory = runtime_factory or create_default_agent_runtime
+    application.state.recruiter_run_limits = recruiter_run_limits
+    application.state.agent_runtime_factory = (
+        (lambda: open_recruiter_runtime(settings))
+        if recruiter_run_limits is not None
+        else runtime_factory or create_default_agent_runtime
+    )
     application.state.agent_runtime_lock = Lock()
 
     @application.exception_handler(RequestValidationError)

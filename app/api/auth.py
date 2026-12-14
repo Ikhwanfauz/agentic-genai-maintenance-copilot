@@ -9,19 +9,29 @@ import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.config import get_settings
 from app.db.session import get_db
 from app.models.agent_log import AgentRun
+from app.models.enums import AgentRunStatus
 from app.models.principal import Principal, PrincipalRole, RecruiterDemoSession
 
 bearer = HTTPBearer(auto_error=False)
 router = APIRouter(prefix="/auth", tags=["auth"])
 ALGORITHM = "EdDSA"
 APPROVAL_MAX_AGE = 120
+RECRUITER_ASSET = "P-101"
+RECRUITER_QUESTION = "Investigate the P-101 vibration trend and propose a safe inspection."
+
+
+class RecruiterRunLimits(BaseModel):
+    model_config = ConfigDict(strict=True, frozen=True)
+
+    per_session: int = Field(gt=0)
+    per_utc_day: int = Field(gt=0)
 
 
 @dataclass(frozen=True)
@@ -153,7 +163,9 @@ def _active_principal(database: Session, token: AccessToken) -> Principal:
     return principal
 
 
-def _demo_session_id(database: Session, principal: Principal, token: AccessToken) -> str:
+def _demo_session_id(
+    database: Session, principal: Principal, token: AccessToken, *, lock: bool = False
+) -> str:
     if not token.session_id or principal.role != PrincipalRole.OPERATOR:
         raise _unauthenticated()
     now = datetime.now(UTC)
@@ -162,6 +174,7 @@ def _demo_session_id(database: Session, principal: Principal, token: AccessToken
             """SELECT 1 FROM better_auth.session
             WHERE id = :session AND "userId" = :subject AND "expiresAt" > :now
               AND "createdAt" > :cutoff"""
+            + (" FOR SHARE" if lock else "")
         ),
         {
             "session": token.session_id,
@@ -199,6 +212,7 @@ def require_principal(token: VerifiedToken, database: AuthDatabase, request: Req
             if demo is None or token.demo_revision != demo.revision:
                 raise _workspace_changed()
         request.state.recruiter_demo = demo
+        request.state.recruiter_token = token
     return principal
 
 
@@ -227,6 +241,38 @@ def selected_demo(request: Request) -> RecruiterDemoSession | None:
     return getattr(request.state, "recruiter_demo", None)
 
 
+def admit_recruiter_run(
+    database: Session, principal: Principal, request: Request, limits: RecruiterRunLimits
+) -> str:
+    token: AccessToken | None = getattr(request.state, "recruiter_token", None)
+    if token is None:
+        raise _unauthenticated()
+    # Mode selection takes the same lock. The new run commits before graph execution,
+    # so a concurrent caller sees the occupied slot even if the first response is lost.
+    locked = database.get(Principal, principal.id, with_for_update=True, populate_existing=True)
+    if locked is None or not locked.active or not locked.recruiter_demo:
+        raise _unauthenticated()
+    session_id = _demo_session_id(database, locked, token, lock=True)
+    demo = database.get(RecruiterDemoSession, session_id, populate_existing=True)
+    if demo is None or demo.principal_id != locked.id or demo.revision != token.demo_revision:
+        raise _workspace_changed()
+    if demo.mode != "operator":
+        raise HTTPException(403, "Only Operator Demo can start an investigation.")
+
+    in_session = AgentRun.demo_session_id == session_id
+    midnight = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    daily_count, session_count, active_count = database.execute(
+        select(
+            func.count().filter(AgentRun.started_at >= midnight),
+            func.count().filter(in_session),
+            func.count().filter(in_session, AgentRun.status == AgentRunStatus.RUNNING),
+        ).where(AgentRun.owner_id == locked.id, AgentRun.demo_session_id.is_not(None))
+    ).one()
+    if session_count >= limits.per_session or daily_count >= limits.per_utc_day or active_count:
+        raise HTTPException(429, "Recruiter investigation limit reached.")
+    return session_id
+
+
 @router.get(
     "/me",
     summary="Get the current workspace role and capabilities",
@@ -240,7 +286,11 @@ def read_identity(
         demo = selected_demo(request)
         return PrincipalCapabilities(
             role=PrincipalRole.OPERATOR,
-            can_start_investigation=False,
+            can_start_investigation=(
+                demo is not None
+                and demo.mode == "operator"
+                and getattr(request.app.state, "recruiter_run_limits", None) is not None
+            ),
             recruiter_demo=DemoExperience(
                 mode=demo.mode if demo else "unselected", revision=demo.revision if demo else 0
             ),

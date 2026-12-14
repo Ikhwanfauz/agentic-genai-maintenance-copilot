@@ -11,7 +11,15 @@ from fastapi import (
 )
 from sqlalchemy.orm import Session
 
-from app.api.auth import require_owned_run, require_principal, require_supervisor, selected_demo
+from app.api.auth import (
+    RECRUITER_ASSET,
+    RECRUITER_QUESTION,
+    admit_recruiter_run,
+    require_owned_run,
+    require_principal,
+    require_supervisor,
+    selected_demo,
+)
 from app.api.dependencies import get_agent_graph
 from app.api.run_history import MAX_CURSOR_LENGTH, decode_history_cursor, list_recent_runs
 from app.api.run_usage import read_run_usage
@@ -134,9 +142,16 @@ def start_investigation(
     principal: CurrentPrincipal,
     database_session: DatabaseSession,
 ) -> AgentRunResponse:
-    if principal.recruiter_demo:
-        raise HTTPException(403, "Recruiter investigations are unavailable in this environment.")
     settings = get_settings()
+    limits = getattr(http_request.app.state, "recruiter_run_limits", None)
+    if principal.recruiter_demo and limits is None:
+        raise HTTPException(403, "Recruiter investigations are unavailable in this environment.")
+    if limits is not None and (
+        request.asset_code != RECRUITER_ASSET or request.user_query != RECRUITER_QUESTION
+    ):
+        raise HTTPException(422, "Use the scripted P-101 inspection question and asset code.")
+    if limits is not None:
+        request = request.model_copy(update={"max_iterations": 6})
     model_name = (
         settings.azure_openai_deployment
         if settings.llm_provider == "azure_openai" and settings.azure_openai_deployment
@@ -144,17 +159,24 @@ def start_investigation(
     )
 
     try:
+        graph = get_agent_graph(http_request)
+        demo_session_id = (
+            admit_recruiter_run(database_session, principal, http_request, limits)
+            if principal.recruiter_demo
+            else None
+        )
         result = start_agent_investigation(
             database_session,
-            get_agent_graph(http_request),
+            graph,
             AgentInvestigationStartRequest.model_validate(request.model_dump()),
             owner_id=principal.id,
+            demo_session_id=demo_session_id,
             checkpoint_backend="postgres"
             if settings.langgraph_checkpoint_backend == "postgres"
             else None,
-            model_provider=settings.llm_provider,
-            model_name=model_name,
-            usage_accounting_version=COUNTER_VERSION,
+            model_provider=settings.llm_provider if limits is None else None,
+            model_name=model_name if limits is None else None,
+            usage_accounting_version=COUNTER_VERSION if limits is None else None,
         )
         return _safe_response(result)
     except AgentWorkflowServiceError as error:

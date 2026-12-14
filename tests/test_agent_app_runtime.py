@@ -3,15 +3,47 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from unittest.mock import Mock
 
+import pytest
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 
+from app import main
 from app.agent.runtime import AgentRuntime
-from app.api.auth import require_principal
+from app.api.auth import RecruiterRunLimits, require_principal
 from app.db.session import get_db
 from app.main import create_app
 from app.models.enums import AgentRunStatus
 from app.models.principal import Principal, PrincipalRole
 from app.schemas.agent_api import AgentRunResponse
+
+
+@pytest.mark.parametrize(
+    "overrides, injected",
+    [
+        ({"app_env": "production"}, False),
+        ({"langgraph_checkpoint_backend": "sqlite"}, False),
+        ({"groq_api_key": SecretStr("synthetic")}, False),
+        ({}, True),
+    ],
+)
+def test_recruiter_starts_require_local_offline_postgres(monkeypatch, overrides, injected) -> None:
+    settings = main.settings.model_copy(
+        update={
+            "app_env": "test",
+            "langgraph_checkpoint_backend": "postgres",
+            "openai_api_key": None,
+            "groq_api_key": None,
+            "azure_openai_api_key": None,
+            "azure_openai_endpoint": None,
+            **overrides,
+        }
+    )
+    monkeypatch.setattr(main, "settings", settings)
+    with pytest.raises(ValueError, match="isolated offline PostgreSQL"):
+        create_app(
+            recruiter_run_limits=RecruiterRunLimits(per_session=1, per_utc_day=2),
+            runtime_factory=Mock() if injected else None,
+        )
 
 
 def create_completed_response() -> AgentRunResponse:

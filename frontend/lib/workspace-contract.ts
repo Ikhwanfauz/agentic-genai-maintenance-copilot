@@ -66,7 +66,7 @@ export function readIdentity(value: unknown): Identity {
   if (data.recruiter_demo !== undefined) {
     const demo = record(data.recruiter_demo);
     const mode = choice(demo.mode, ["unselected", "operator", "supervisor_preview"]);
-    if (identity.role !== "operator" || identity.canStart || typeof demo.revision !== "number" ||
+    if (identity.role !== "operator" || (identity.canStart && mode !== "operator") || typeof demo.revision !== "number" ||
         !Number.isInteger(demo.revision) || demo.revision < 0 || demo.revision > 2147483647 ||
         (mode === "unselected") !== (demo.revision === 0)) return invalid();
     identity.demo = { mode, revision: demo.revision };

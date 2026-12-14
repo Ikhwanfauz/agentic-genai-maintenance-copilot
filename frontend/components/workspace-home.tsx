@@ -8,6 +8,7 @@ import { useWorkspaceClient } from "./workspace-boundary";
 import { RunTime } from "./workspace-fields";
 
 const api = "/api/backend/agent";
+const recruiterQuestion = "Investigate the P-101 vibration trend and propose a safe inspection.";
 
 export function WorkspaceHome({ identity, initial }: { identity: Identity; initial: HistoryPage | null }) {
   const { request, scope } = useWorkspaceClient();
@@ -15,8 +16,9 @@ export function WorkspaceHome({ identity, initial }: { identity: Identity; initi
   const history = scopedHistory?.scope === scope ? scopedHistory.page : null;
   const [reading, setReading] = useState(false);
   const [readError, setReadError] = useState(!initial);
-  const [question, setQuestion] = useState("");
-  const [asset, setAsset] = useState("");
+  const recruiter = identity.demo?.mode === "operator";
+  const [question, setQuestion] = useState(recruiter ? recruiterQuestion : "");
+  const [asset, setAsset] = useState(recruiter ? "P-101" : "");
   const [interactive, setInteractive] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [uncertain, setUncertain] = useState(false);
@@ -70,6 +72,10 @@ export function WorkspaceHome({ identity, initial }: { identity: Identity; initi
       }, 120_000);
       if (!response || !scope.permits(response.context)) return;
       if (response.status !== 201) {
+        if (recruiter && response.status === 429) {
+          setFormError("Investigation limit reached for this demo. Check recent investigations for your run.");
+          return;
+        }
         const failure = startFailure(response.status);
         if (failure === "validation") { setFormError("The investigation request was rejected. Check the question and asset code."); return; }
         throw new Error();
@@ -80,8 +86,7 @@ export function WorkspaceHome({ identity, initial }: { identity: Identity; initi
       openingRun = true;
     } catch {
       if (!controller.signal.aborted) {
-        setQuestion("");
-        setAsset("");
+        if (!recruiter) { setQuestion(""); setAsset(""); }
         setUncertain(true);
       }
     } finally {
@@ -107,12 +112,13 @@ export function WorkspaceHome({ identity, initial }: { identity: Identity; initi
       {(identity.canStart || identity.demo?.mode === "operator") && <section className="panel replay-panel" aria-labelledby="start-title">
         <h2 id="start-title">New investigation</h2>
         {!identity.canStart && <p className="muted">Starting new recruiter investigations is unavailable in this environment.</p>}
+        {recruiter && identity.canStart && <p className="muted">Run a scripted inspection using synthetic P-101 evidence.</p>}
         <form method="post" action="/dashboard" className="workspace-form" onSubmit={submit} aria-busy={submitting}>
           <label htmlFor="work-question">Maintenance question</label>
-          <textarea id="work-question" rows={5} required maxLength={4000} value={question}
+          <textarea id="work-question" rows={recruiter ? 2 : 5} required maxLength={4000} value={question} readOnly={recruiter}
             disabled={!identity.canStart || !interactive || submitting || uncertain} onChange={event => setQuestion(event.target.value)} />
-          <label htmlFor="work-asset">Asset code <span className="muted">(optional)</span></label>
-          <input id="work-asset" maxLength={20} placeholder="P-101" value={asset}
+          <label htmlFor="work-asset">Asset code {!recruiter && <span className="muted">(optional)</span>}</label>
+          <input id="work-asset" maxLength={20} placeholder="P-101" value={asset} readOnly={recruiter}
             disabled={!identity.canStart || !interactive || submitting || uncertain} onChange={event => setAsset(event.target.value)} />
           {formError && <p className="form-message" role="alert">{formError}</p>}
           <button className="button primary" type="submit" disabled={!identity.canStart || !interactive || submitting || uncertain}>Start investigation</button>

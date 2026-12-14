@@ -33,6 +33,8 @@ test("recruiter preview remains an Operator identity with a validated mode revis
   const demo = { mode: "supervisor_preview", revision: 2 };
   const identity = { role: "operator", can_start_investigation: false, recruiter_demo: demo };
   assert.deepEqual(readIdentity(identity), { role: "operator", canStart: false, demo });
+  assert.equal(readIdentity({ ...identity, can_start_investigation: true,
+    recruiter_demo: { mode: "operator", revision: 1 } }).canStart, true);
   for (const invalid of [
     { ...identity, role: "supervisor" },
     { ...identity, can_start_investigation: true },
