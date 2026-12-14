@@ -10,6 +10,11 @@ _PRIVATE_TEXT = re.compile(
 )
 _PRIVATE_FIELDS = {"technician", "email", "password", "token", "authorization", "api_key"}
 WORKFLOW_FAILURE = "The agent workflow could not be completed."
+INTERRUPTED_START = "The investigation was interrupted and was not retried."
+INTERRUPTED_BEFORE_CHECKPOINT = (
+    "The investigation was interrupted before it started. You can try again."
+)
+REFUNDED_START = "interrupted_before_checkpoint"
 TOOL_FAILURE = "The investigation tool failed."
 
 

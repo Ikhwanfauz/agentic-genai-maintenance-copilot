@@ -22,12 +22,12 @@ from app.agent.tool_adapters import (
 from app.agent.tool_binding import bind_investigation_tools
 from app.core.config import Settings, get_settings
 from app.db.session import SessionLocal, engine
-from app.llm.provider import create_chat_model
 from app.llm.usage import capture_response
 from app.rag.embeddings import create_embedding_provider
 from app.rag.vector_store import SQLVectorStore
+from app.schemas.inference_budget import GuardedInferenceProfile
+from app.schemas.model_usage import PriceProfile
 from app.services.agent_workflows import AgentGraph
-from app.services.guarded_inference import GuardedInference
 
 DatabaseSessionFactory = Callable[[], Session]
 
@@ -35,6 +35,17 @@ DatabaseSessionFactory = Callable[[], Session]
 @dataclass(frozen=True)
 class AgentRuntime:
     graph: AgentGraph
+
+
+def create_chat_model(
+    settings: Settings,
+    *,
+    http_client: httpx.Client,
+    guarded: tuple[GuardedInferenceProfile, PriceProfile] | None,
+):
+    from app.llm.provider import create_chat_model as factory
+
+    return factory(settings, http_client=http_client, guarded=guarded)
 
 
 @contextmanager
@@ -76,6 +87,8 @@ def open_agent_runtime(
     session_factory: DatabaseSessionFactory = SessionLocal,
     fixture_transport: httpx.MockTransport | None = None,
 ) -> Iterator[AgentRuntime]:
+    from app.services.guarded_inference import GuardedInference
+
     resolved_settings = settings or get_settings()
     vector_engine = create_engine(
         resolved_settings.database_url,

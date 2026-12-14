@@ -15,7 +15,8 @@ type Decision = { number: string; outcome: "approved" | "rejected"; reason: stri
 export type ApprovalAvailability = { state: "available"; version: number; expiresAt: string | null }
   | { state: "expired" | "already_decided" | "unavailable" };
 export type FullRun = Omit<HistoryRun, "status"> & { kind: "run"; status: RunStatus; diagnosis: Diagnosis | null;
-  proposal: Proposal | null; decision: Decision | null; sync: "completed" | null; approvalAvailability: ApprovalAvailability | null };
+  proposal: Proposal | null; decision: Decision | null; sync: "completed" | null; approvalAvailability: ApprovalAvailability | null;
+  interruption?: "before_checkpoint" | "after_checkpoint" };
 export type Receipt = { kind: "receipt"; id: string; decision: Decision; sync: "pending" | "completed" | "blocked" };
 export type RunDetail = (FullRun | Receipt) & { usage?: RunUsage | null };
 export type RunUsage = ReturnType<typeof readRunUsage>;
@@ -133,7 +134,11 @@ export function readRun(value: unknown, expected?: string): RunDetail {
     return { kind: "receipt", id, sync: choice(data.approval_sync, ["pending", "completed", "blocked"]),
       decision: readDecision(data.approval_decision) };
   }
-  return { kind: "run", id, status: choice(data.status, statuses), ...dates(data),
+  const status = choice(data.status, statuses);
+  const interruption = status !== "failed" ? undefined
+    : data.error_message === "The investigation was interrupted before it started. You can try again." ? "before_checkpoint"
+    : data.error_message === "The investigation was interrupted and was not retried." ? "after_checkpoint" : undefined;
+  return { kind: "run", id, status, ...dates(data), ...(interruption && { interruption }),
     diagnosis: optional(data.diagnosis, readDiagnosis), proposal: optional(data.work_order_proposal, readProposal),
     decision: optional(data.approval_decision, readDecision),
     sync: optional(data.approval_sync, raw => choice(raw, ["completed"])),

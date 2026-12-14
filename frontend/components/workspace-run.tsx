@@ -231,6 +231,11 @@ export function WorkspaceRun({ id, initial, initialError, supervisor, approvalMf
       : error === 409 ? "Investigation state is temporarily unavailable. Try refreshing the status."
         : "The investigation could not be refreshed. Try again."}{error !== 404 && lastFull ? " Showing the last loaded details." : ""}</p>}
     {pollable && exhausted && <p className="muted mb-4" role="status">Automatic updates paused. Refresh status to check again.</p>}
+    {current?.kind === "run" && current.interruption && <p className="reading-box mb-4" role="status">
+      {current.interruption === "before_checkpoint"
+        ? "The investigation was interrupted before a checkpoint was saved. You can start it again from the dashboard."
+        : "The investigation was interrupted. Any saved evidence is shown below. The investigation was not retried."}
+    </p>}
     {current?.kind === "receipt" && <p className="reading-box muted mb-4">
       {lastFull ? "Showing previously loaded investigation details. The decision below comes from the recorded receipt."
         : "The decision is available. Investigation evidence and proposal details are unavailable in this receipt."}</p>}

@@ -2,17 +2,19 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from copy import copy
 from hashlib import sha256
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import psycopg
 from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
-from langgraph.graph.state import CompiledStateGraph
 from psycopg.rows import dict_row
 from sqlalchemy.engine import make_url
 
 from app.agent.checkpoint import _ALLOWED_MSGPACK_MODULES
 from app.services.exceptions import AgentWorkflowPersistenceError
+
+if TYPE_CHECKING:
+    from langgraph.graph.state import CompiledStateGraph
 
 CHECKPOINT_SCHEMA = "langgraph_checkpoints"
 
@@ -55,27 +57,19 @@ def postgres_checkpoint_is_ready(database_url: str) -> bool:
 
 
 class PostgresAgentGraph:
-    def __init__(self, graph: CompiledStateGraph, database_url: str) -> None:
+    def __init__(self, graph: "CompiledStateGraph", database_url: str) -> None:
         self.graph = graph
         self.database_url = database_url
 
-    def _bound(self, connection: psycopg.Connection) -> CompiledStateGraph:
+    def bind_claimed(self, connection: psycopg.Connection) -> "CompiledStateGraph":
         graph = copy(self.graph)
         graph.checkpointer = checkpoint_saver(connection)
         return graph
 
     @contextmanager
-    def claim(self, run_id: str) -> Iterator[CompiledStateGraph | None]:
-        key = int.from_bytes(
-            sha256(f"maintenance:run:{run_id}".encode()).digest()[:8], "big", signed=True
-        )
-        # The saver uses the same physical connection. Losing the advisory lock
-        # by disconnecting also prevents the old worker from saving a checkpoint.
-        with connect_checkpoint(self.database_url) as connection:
-            row = connection.execute(
-                "SELECT pg_try_advisory_lock(%s) AS acquired", (key,)
-            ).fetchone()
-            yield self._bound(connection) if row and row["acquired"] else None
+    def claim(self, run_id: str) -> Iterator["CompiledStateGraph | None"]:
+        with claim_checkpoint(self.database_url, run_id) as connection:
+            yield self.bind_claimed(connection) if connection is not None else None
 
     def invoke(self, input: Any, *, config: dict[str, Any]) -> Any:
         with self.claim(config["configurable"]["thread_id"]) as graph:
@@ -85,4 +79,15 @@ class PostgresAgentGraph:
 
     def get_state(self, config: dict[str, Any]) -> Any:
         with connect_checkpoint(self.database_url, read_only=True) as connection:
-            return self._bound(connection).get_state(config)
+            return self.bind_claimed(connection).get_state(config)
+
+
+@contextmanager
+def claim_checkpoint(database_url: str, run_id: str) -> Iterator[psycopg.Connection | None]:
+    key = int.from_bytes(
+        sha256(f"maintenance:run:{run_id}".encode()).digest()[:8], "big", signed=True
+    )
+    # Losing the connection also prevents further checkpoint writes under this claim.
+    with connect_checkpoint(database_url) as connection:
+        row = connection.execute("SELECT pg_try_advisory_lock(%s) AS acquired", (key,)).fetchone()
+        yield connection if row and row["acquired"] else None

@@ -1,6 +1,6 @@
 import logging
 from collections.abc import Callable, Mapping
-from datetime import timedelta
+from datetime import datetime, timedelta
 from hashlib import sha256
 
 from langgraph.types import Command, StateSnapshot
@@ -9,7 +9,6 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.agent.graph import MODEL_INFERENCE_NODES
 from app.agent.postgres_checkpoint import PostgresAgentGraph
 from app.models.agent_log import AgentRun
 from app.models.approval import Approval
@@ -309,6 +308,8 @@ def _current_attempt(database: Session, run_id: str, attempt: int) -> ApprovalRe
 def reconcile_one(
     session_factory: Callable[[], Session], graph_store: PostgresAgentGraph, run_id: str
 ) -> None:
+    from app.agent.graph import MODEL_INFERENCE_NODES
+
     with graph_store.claim(run_id) as graph:
         if graph is None:
             return
@@ -427,3 +428,19 @@ def due_approval_runs(session_factory: Callable[[], Session]) -> list[str]:
                 .limit(8)
             )
         )
+
+
+def approval_schedule(session_factory: Callable[[], Session]) -> list[tuple[str, datetime]]:
+    with session_factory() as database:
+        return [
+            (run_id, available_at)
+            for run_id, available_at in database.execute(
+                select(ApprovalResumeJob.run_id, ApprovalResumeJob.available_at)
+                .where(
+                    ApprovalResumeJob.state == "pending",
+                    ApprovalResumeJob.error_code.is_distinct_from(INFERENCE_REQUIRED),
+                )
+                .order_by(ApprovalResumeJob.available_at, ApprovalResumeJob.run_id)
+                .limit(8)
+            )
+        ]

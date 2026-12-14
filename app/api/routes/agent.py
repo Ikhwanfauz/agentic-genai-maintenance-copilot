@@ -24,7 +24,12 @@ from app.api.dependencies import get_agent_graph
 from app.api.run_history import MAX_CURSOR_LENGTH, decode_history_cursor, list_recent_runs
 from app.api.run_usage import read_run_usage
 from app.core.config import get_settings
-from app.core.privacy import WORKFLOW_FAILURE, redact_text
+from app.core.privacy import (
+    INTERRUPTED_BEFORE_CHECKPOINT,
+    INTERRUPTED_START,
+    WORKFLOW_FAILURE,
+    redact_text,
+)
 from app.db.session import get_db
 from app.models.principal import Principal, PrincipalRole
 from app.schemas.agent_api import (
@@ -177,6 +182,7 @@ def start_investigation(
             model_provider=settings.llm_provider if limits is None else None,
             model_name=model_name if limits is None else None,
             usage_accounting_version=COUNTER_VERSION if limits is None else None,
+            lock_start=limits is not None,
         )
         return _safe_response(result)
     except AgentWorkflowServiceError as error:
@@ -233,6 +239,8 @@ def _read_run_detail(
         durable = get_settings().langgraph_checkpoint_backend == "postgres"
         receipt = approval_receipt(database_session, run_id) if durable else None
         if receipt is not None and receipt.approval_sync != "completed":
+            if receipt.approval_sync == "pending":
+                _wake_reconciliation(http_request)
             return receipt
         graph = get_agent_graph(http_request)
         result = get_agent_run(
@@ -285,9 +293,12 @@ def decide_run_approval(
     )
     try:
         if get_settings().langgraph_checkpoint_backend == "postgres":
-            receipt = queue_approval(
-                database_session, lambda: get_agent_graph(http_request), run_id, decision
-            )
+            try:
+                receipt = queue_approval(
+                    database_session, lambda: get_agent_graph(http_request), run_id, decision
+                )
+            finally:
+                _wake_reconciliation(http_request)
             response.status_code = {"pending": 202, "completed": 200, "blocked": 409}[
                 receipt.approval_sync
             ]
@@ -308,6 +319,12 @@ def decide_run_approval(
 
 
 def _safe_response(result: AgentRunResponse) -> AgentRunResponse:
-    if result.error_message is not None:
+    if result.error_message not in (None, INTERRUPTED_BEFORE_CHECKPOINT, INTERRUPTED_START):
         return result.model_copy(update={"error_message": WORKFLOW_FAILURE})
     return result
+
+
+def _wake_reconciliation(request: Request) -> None:
+    notify = getattr(request.app.state, "wake_reconciliation", None)
+    if notify is not None:
+        notify()

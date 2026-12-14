@@ -1,34 +1,28 @@
 """LangGraph maintenance investigation agent."""
 
-from app.agent.evidence import collect_tool_evidence
-from app.agent.graph import build_agent_graph, build_state_flow
-from app.agent.grounding import enforce_grounded_diagnosis
-from app.agent.policy import evaluate_evidence_coverage
-from app.agent.state import (
-    AgentRoute,
-    AgentState,
-    AgentStatus,
-    create_initial_state,
-)
-from app.agent.synthesis import bind_diagnosis_output
-from app.agent.tool_adapters import (
-    InvestigationToolDependencies,
-    build_investigation_tools,
-)
-from app.agent.tool_binding import bind_investigation_tools
+from importlib import import_module
 
-__all__ = [
-    "AgentRoute",
-    "AgentState",
-    "AgentStatus",
-    "InvestigationToolDependencies",
-    "bind_diagnosis_output",
-    "bind_investigation_tools",
-    "build_agent_graph",
-    "build_investigation_tools",
-    "build_state_flow",
-    "collect_tool_evidence",
-    "create_initial_state",
-    "evaluate_evidence_coverage",
-    "enforce_grounded_diagnosis",
-]
+_EXPORTS = {
+    "AgentRoute": "state",
+    "AgentState": "state",
+    "AgentStatus": "state",
+    "InvestigationToolDependencies": "tool_adapters",
+    "bind_diagnosis_output": "synthesis",
+    "bind_investigation_tools": "tool_binding",
+    "build_agent_graph": "graph",
+    "build_investigation_tools": "tool_adapters",
+    "build_state_flow": "graph",
+    "collect_tool_evidence": "evidence",
+    "create_initial_state": "state",
+    "evaluate_evidence_coverage": "policy",
+    "enforce_grounded_diagnosis": "grounding",
+}
+__all__ = list(_EXPORTS)
+
+
+def __getattr__(name: str):
+    if name not in _EXPORTS:
+        raise AttributeError(name)
+    value = getattr(import_module(f".{_EXPORTS[name]}", __name__), name)
+    globals()[name] = value
+    return value

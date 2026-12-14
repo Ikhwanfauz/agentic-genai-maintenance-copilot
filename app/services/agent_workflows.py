@@ -1,5 +1,7 @@
 from collections.abc import Callable, Mapping
+from contextlib import nullcontext
 from datetime import UTC, datetime
+from functools import partial
 from typing import Protocol
 from uuid import uuid4
 
@@ -241,6 +243,7 @@ def start_agent_investigation(
     model_provider: str | None = None,
     model_name: str | None = None,
     usage_accounting_version: int | None = None,
+    lock_start: bool = False,
 ) -> AgentRunResponse:
     run_id = run_id_factory().strip()
 
@@ -266,13 +269,36 @@ def start_agent_investigation(
         usage_accounting_version=usage_accounting_version,
         started_at=started_at,
     )
-    _commit_run(
-        database_session,
-        run,
-    )
+    if lock_start:
+        from app.agent.postgres_checkpoint import PostgresAgentGraph
+
+        if not isinstance(graph, PostgresAgentGraph) or checkpoint_backend != "postgres":
+            raise AgentWorkflowPersistenceError("A durable start requires PostgreSQL checkpoints.")
+        claim = graph.claim(run_id)
+    else:
+        claim = nullcontext(graph)
+
+    with claim as claimed:
+        if claimed is None:
+            raise AgentWorkflowPersistenceError(
+                "The investigation already has a checkpoint writer."
+            )
+        invoke = partial(claimed.invoke, durability="sync") if lock_start else claimed.invoke
+        return _execute_agent_start(database_session, invoke, request, run, workflow_clock)
+
+
+def _execute_agent_start(
+    database_session: Session,
+    invoke: Callable[..., Mapping[str, object]],
+    request: AgentInvestigationStartRequest,
+    run: AgentRun,
+    workflow_clock: WorkflowClock,
+) -> AgentRunResponse:
+    run_id, thread_id, started_at = run.id, run.thread_id, run.started_at
+    _commit_run(database_session, run)
 
     initial_state = create_initial_state(
-        user_query,
+        run.user_query,
         request.asset_code,
         max_iterations=request.max_iterations,
         run_id=run_id,
@@ -285,7 +311,7 @@ def start_agent_investigation(
     }
 
     try:
-        result = graph.invoke(
+        result = invoke(
             initial_state,
             config=config,
         )

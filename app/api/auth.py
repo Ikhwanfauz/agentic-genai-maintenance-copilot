@@ -9,11 +9,12 @@ import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.config import get_settings
+from app.core.privacy import REFUNDED_START
 from app.db.session import get_db
 from app.models.agent_log import AgentRun
 from app.models.enums import AgentRunStatus
@@ -266,7 +267,15 @@ def admit_recruiter_run(
             func.count().filter(AgentRun.started_at >= midnight),
             func.count().filter(in_session),
             func.count().filter(in_session, AgentRun.status == AgentRunStatus.RUNNING),
-        ).where(AgentRun.owner_id == locked.id, AgentRun.demo_session_id.is_not(None))
+        ).where(
+            AgentRun.owner_id == locked.id,
+            AgentRun.demo_session_id.is_not(None),
+            or_(
+                AgentRun.status != AgentRunStatus.FAILED,
+                AgentRun.error_type.is_distinct_from(REFUNDED_START),
+                AgentRun.completed_at.is_(None),
+            ),
+        )
     ).one()
     if session_count >= limits.per_session or daily_count >= limits.per_utc_day or active_count:
         raise HTTPException(429, "Recruiter investigation limit reached.")

@@ -43,6 +43,17 @@ test("recruiter preview remains an Operator identity with a validated mode revis
   ]) assert.throws(() => readIdentity(invalid));
 });
 
+test("run details project only the two controlled interruption messages", () => {
+  const failed = { run_id: id, status: "failed", started_at: time, completed_at: time,
+    error_message: "The investigation was interrupted before it started. You can try again." };
+  const before = readRun(failed);
+  assert.equal(before.kind === "run" && before.interruption, "before_checkpoint");
+  const after = readRun({ ...failed, error_message: "The investigation was interrupted and was not retried." });
+  assert.equal(after.kind === "run" && after.interruption, "after_checkpoint");
+  const unknown = readRun({ ...failed, error_message: "Unexpected backend details." });
+  assert.equal(unknown.kind === "run" && unknown.interruption, undefined);
+});
+
 test("history link names identify each run using its visible UTC start and persisted status", () => {
   const date = formatRunTime("2026-12-07T10:25:00+08:00");
   assert.equal(date, formatRunTime(time));
