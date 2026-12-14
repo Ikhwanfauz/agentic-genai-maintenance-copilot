@@ -11,7 +11,7 @@ from fastapi import (
 )
 from sqlalchemy.orm import Session
 
-from app.api.auth import require_owned_run, require_principal, require_supervisor
+from app.api.auth import require_owned_run, require_principal, require_supervisor, selected_demo
 from app.api.dependencies import get_agent_graph
 from app.api.run_history import MAX_CURSOR_LENGTH, decode_history_cursor, list_recent_runs
 from app.api.run_usage import read_run_usage
@@ -134,6 +134,8 @@ def start_investigation(
     principal: CurrentPrincipal,
     database_session: DatabaseSession,
 ) -> AgentRunResponse:
+    if principal.recruiter_demo:
+        raise HTTPException(403, "Recruiter investigations are unavailable in this environment.")
     settings = get_settings()
     model_name = (
         settings.azure_openai_deployment
@@ -174,7 +176,7 @@ def read_recent_runs(
         after = decode_history_cursor(cursor) if cursor is not None else None
     except ValueError:
         raise HTTPException(422, "Invalid request.") from None
-    return list_recent_runs(database_session, principal, limit, after)
+    return list_recent_runs(database_session, principal, limit, after, selected_demo(request))
 
 
 @router.get(
@@ -191,9 +193,9 @@ def read_agent_run(
     principal: CurrentPrincipal,
     database_session: DatabaseSession,
 ) -> AgentRunResponse | ApprovalReceipt:
-    owner_id = require_owned_run(database_session, run_id, principal)
+    owner_id = require_owned_run(database_session, run_id, principal, selected_demo(http_request))
     result = _read_run_detail(run_id, http_request, principal, database_session)
-    if owner_id != principal.id:
+    if principal.recruiter_demo or owner_id != principal.id:
         return result
 
     usage = read_run_usage(database_session, run_id, principal)

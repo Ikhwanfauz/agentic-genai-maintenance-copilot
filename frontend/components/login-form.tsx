@@ -6,7 +6,7 @@ import { loginResult, type LoginAction } from "../lib/login-flow";
 import { openWorkspaceSessionChannel } from "../lib/workspace-scope";
 
 export function LoginForm({ account, unavailable }: {
-  account: { authenticatorEnabled: boolean } | null;
+  account: { authenticatorEnabled: boolean; recruiterDemo?: boolean } | null;
   unavailable: boolean;
 }) {
   const [interactive, setInteractive] = useState(false);
@@ -66,7 +66,9 @@ export function LoginForm({ account, unavailable }: {
       : <p className="muted">{verify ? "Enter the current code from your authenticator." : "Use the account provided by your maintainer."}</p>}
     {message && <p className="form-message" role="alert">{message}</p>}
     {busy && <p className="muted mt-3 text-sm" role="status">{busy === "sign-out" ? "Signing out…" : "Checking your request…"}</p>}
-    {account && !enrolling && <a href="/dashboard" className="button primary mt-4">Open workspace</a>}
+    {account && !enrolling && <a href={account.recruiterDemo ? "/demo-experience" : "/dashboard"} className="button primary mt-4">
+      {account.recruiterDemo ? "Choose demo experience" : "Open workspace"}
+    </a>}
 
     <noscript><p className="muted">Enable JavaScript to use sign-in and account security controls.</p></noscript>
     {!account && !challenge && <form method="post" action="/login" onSubmit={event => submit(event, "sign-in/email")}>
@@ -77,7 +79,7 @@ export function LoginForm({ account, unavailable }: {
       <button className="button primary" disabled={!interactive || Boolean(busy)}>Sign in</button>
     </form>}
 
-    {account && !account.authenticatorEnabled && !enrolling &&
+    {account && !account.recruiterDemo && !account.authenticatorEnabled && !enrolling &&
       <button className="button secondary mt-4" type="button" disabled={!interactive || Boolean(busy)}
         onClick={() => { setEnrolling(true); setMessage(""); }}>Set up authenticator</button>}
     {account && enrolling && !key && <form method="post" action="/login" onSubmit={event => submit(event, "two-factor/enable")}>

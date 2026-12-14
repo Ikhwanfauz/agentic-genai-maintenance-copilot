@@ -1,7 +1,7 @@
 import { getAuth } from "../../../../lib/auth";
 import { beginApprovalTotpVerification, claimApprovalTotp, readApprovalReplayKey } from "../../../../lib/approval-totp-replay";
 import { apiTarget, historyQuery, reply, reserveTotpAttempt, sameOriginWrite, sessionHeaders } from "../../../../lib/auth-boundary";
-import { verifiedWorkspaceIdentity, workspaceContext } from "../../../../lib/workspace-identity";
+import { verifiedWorkspaceIdentity, workspaceContext, workspaceToken } from "../../../../lib/workspace-identity";
 import { validWorkspaceContext, workspaceApprovalMfaHeader, workspaceChangedHeader, workspaceContextHeader, workspaceRoleHeader } from "../../../../lib/workspace-scope";
 
 type Context = { params: Promise<{ path: string[] }> };
@@ -29,26 +29,29 @@ async function forward(request: Request, context: Context): Promise<Response> {
     const expectedContext = request.headers.get(workspaceContextHeader);
     if (target.approval && !validWorkspaceContext(expectedContext)) return workspaceChanged();
 
-    async function sign(runId?: string) {
+    async function sign(runId: string) {
       const issued = Math.floor(Date.now() / 1000);
       const { token } = await auth.api.signJWT({ body: { payload: {
-        sub: subject, iat: issued, purpose: runId ? "approval" : "api",
-        exp: issued + (runId ? Math.min(120, tokenSeconds) : tokenSeconds),
-        ...(runId ? { run_id: runId } : {}),
+        sub: subject, iat: issued, purpose: "approval",
+        exp: issued + Math.min(120, tokenSeconds), run_id: runId,
       } } });
       return token;
     }
 
     const upstreamHeaders = new Headers({ "Content-Type": "application/json" });
-    let apiToken: string | undefined;
-    if (expectedContext !== null && target.path.startsWith("/agent/")) {
-      apiToken = await sign();
+    let apiToken = await workspaceToken(auth, session.session.id, subject, tokenSeconds);
+    if (target.path.startsWith("/agent/")) {
       const identity = await verifiedWorkspaceIdentity(apiOrigin, apiToken);
       if ("status" in identity) return reply({ detail: "Workspace access could not be verified." }, identity.status);
-      if (!validWorkspaceContext(expectedContext) || expectedContext !== workspaceContext(session.session.id, session.user.id, identity)) {
+      if ((identity.demo || expectedContext !== null) &&
+          (!validWorkspaceContext(expectedContext) ||
+            expectedContext !== workspaceContext(session.session.id, subject, identity))) {
         return workspaceChanged();
       }
       if (target.approval && identity.role !== "supervisor") return reply({ detail: "Supervisor access required." }, 403);
+      if (identity.demo?.revision) {
+        apiToken = await workspaceToken(auth, session.session.id, subject, tokenSeconds, identity.demo.revision);
+      }
       upstreamHeaders.set(workspaceRoleHeader, identity.role);
     }
 
@@ -90,7 +93,7 @@ async function forward(request: Request, context: Context): Promise<Response> {
       if (!await claimApprovalTotp(database, webOrigin, subject, code, replayKey, replayClock)) return approvalMfaDenied();
       delete body?.totp;
     }
-    const token = target.approval ? await sign(target.approval) : apiToken ?? await sign();
+    const token = target.approval ? await sign(target.approval) : apiToken;
     upstreamHeaders.set("Authorization", `Bearer ${token}`);
     const response = await fetch(upstreamUrl, {
       method: request.method,

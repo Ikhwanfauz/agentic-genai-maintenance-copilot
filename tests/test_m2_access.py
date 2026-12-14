@@ -2,12 +2,13 @@ import base64
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock
+from uuid import uuid4
 
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
@@ -140,6 +141,130 @@ def test_invalid_tokens_never_open_a_database_session(protected_api, claims) -> 
     response = client.get("/agent/runs/own", headers=token(**claims))
     assert response.status_code == 401
     db_requests.assert_not_called()
+    runtime.assert_not_called()
+
+
+def test_recruiter_sessions_keep_the_same_account_separated_and_fail_closed(protected_api) -> None:
+    client, token, runtime, engine, _ = protected_api
+    now = datetime.now(UTC)
+    with engine.begin() as db:
+        db.exec_driver_sql("ATTACH DATABASE ':memory:' AS better_auth")
+        db.exec_driver_sql(
+            'CREATE TABLE better_auth.session (id TEXT, "userId" TEXT, '
+            '"createdAt" TIMESTAMP, "expiresAt" TIMESTAMP)'
+        )
+        for sid, created in (
+            ("recruiter-a", now),
+            ("recruiter-b", now),
+            ("expired", now - timedelta(minutes=31)),
+        ):
+            db.execute(
+                text(
+                    "INSERT INTO better_auth.session VALUES (:sid, 'recruiter', :created, :expires)"
+                ),
+                {"sid": sid, "created": created, "expires": now + timedelta(hours=1)},
+            )
+    with Session(engine) as db:
+        db.add(
+            Principal(
+                id="demo-user",
+                issuer=ISSUER,
+                subject="recruiter",
+                role="operator",
+                active=True,
+                recruiter_demo=True,
+            )
+        )
+        db.commit()
+
+    a = token(sub="recruiter", sid="recruiter-a")
+    b = token(sub="recruiter", sid="recruiter-b")
+    who = client.get("/auth/me", headers=a)
+    assert who.json() == {
+        "role": "operator",
+        "can_start_investigation": False,
+        "recruiter_demo": {"mode": "unselected", "revision": 0},
+    }
+    assert client.get("/agent/runs", headers=a).status_code == 409
+    assert client.get("/auth/me", headers=token(sub="recruiter")).status_code == 401
+    assert client.get("/auth/me", headers=token(sub="recruiter", sid="expired")).status_code == 401
+    chooser = "/auth/demo-experience"
+    for headers, mode in ((a, "operator"), (b, "supervisor_preview")):
+        assert client.post(chooser, headers=headers, json={"mode": mode, "revision": 0}).json() == {
+            "mode": mode,
+            "revision": 1,
+        }
+    assert (
+        client.post(chooser, headers=a, json={"mode": "supervisor", "revision": 1}).status_code
+        == 422
+    )
+    assert (
+        client.post(chooser, headers=token(), json={"mode": "operator", "revision": 0}).status_code
+        == 403
+    )
+
+    run_a, run_b, unscoped = (str(uuid4()) for _ in range(3))
+    with Session(engine) as db:
+        for run_id, scope_id in ((run_a, "recruiter-a"), (run_b, "recruiter-b"), (unscoped, None)):
+            db.add(
+                AgentRun(
+                    id=run_id,
+                    thread_id=run_id,
+                    checkpoint_backend="postgres",
+                    owner_id="demo-user",
+                    demo_session_id=scope_id,
+                    user_query="Synthetic",
+                )
+            )
+        db.commit()
+    for run_id, other, sid in ((run_a, run_b, "recruiter-a"), (run_b, run_a, "recruiter-b")):
+        scoped = token(sub="recruiter", sid=sid, demo_revision=1)
+        response = client.get("/agent/runs", headers=scoped)
+        assert response.status_code == 200
+        assert [r["run_id"] for r in response.json()["items"]] == [run_id]
+        assert client.get(f"/agent/runs/{other}", headers=scoped).status_code == 404
+        assert client.get(f"/agent/runs/{unscoped}", headers=scoped).status_code == 404
+        assert client.get("/assets/P-101/last-service", headers=scoped).status_code == 403
+        assert (
+            client.post(
+                "/agent/investigations",
+                headers=scoped,
+                json={
+                    "user_query": "Inspect P-101",
+                    "asset_code": "P-101",
+                },
+            ).status_code
+            == 403
+        )
+    assert client.get(f"/agent/runs/{run_a}", headers=token(sub="supervisor")).status_code == 404
+    assert (
+        client.post(
+            f"/agent/runs/{run_a}/approval",
+            headers=token(sub="recruiter", purpose="approval", run_id=run_a),
+            json={"request_version": 1, "decision": "approved", "decision_reason": "Synthetic"},
+        ).status_code
+        == 403
+    )
+
+    switched = client.post(chooser, headers=a, json={"mode": "supervisor_preview", "revision": 1})
+    assert switched.json() == {"mode": "supervisor_preview", "revision": 2}
+    assert (
+        client.post(chooser, headers=a, json={"mode": "operator", "revision": 1}).status_code == 409
+    )
+    assert (
+        client.get(
+            "/agent/runs", headers=token(sub="recruiter", sid="recruiter-a", demo_revision=1)
+        ).status_code
+        == 409
+    )
+    with engine.begin() as db:
+        db.execute(text("DELETE FROM better_auth.session WHERE id='recruiter-a'"))
+    assert (
+        client.get(
+            "/agent/runs", headers=token(sub="recruiter", sid="recruiter-a", demo_revision=2)
+        ).status_code
+        == 401
+    )
     runtime.assert_not_called()
 
 

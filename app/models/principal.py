@@ -12,6 +12,7 @@ from sqlalchemy import (
     LargeBinary,
     String,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -28,6 +29,7 @@ class Principal(Base):
     __table_args__ = (
         UniqueConstraint("issuer", "subject", name="uq_auth_principals_identity"),
         CheckConstraint("role IN ('operator', 'supervisor')", name="ck_auth_principals_role"),
+        CheckConstraint("NOT recruiter_demo OR role = 'operator'", name="ck_auth_recruiter_role"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -35,6 +37,22 @@ class Principal(Base):
     subject: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[str] = mapped_column(String(16), nullable=False)
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    recruiter_demo: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=false())
+
+
+class RecruiterDemoSession(Base):
+    __tablename__ = "recruiter_demo_sessions"
+    __table_args__ = (
+        CheckConstraint("mode IN ('operator', 'supervisor_preview')", name="ck_demo_mode"),
+        CheckConstraint("revision > 0", name="ck_demo_revision"),
+    )
+
+    session_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    principal_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("auth_principals.id", ondelete="RESTRICT"), nullable=False
+    )
+    mode: Mapped[str] = mapped_column(String(24), nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
 
 
 class MfaAttempt(Base):

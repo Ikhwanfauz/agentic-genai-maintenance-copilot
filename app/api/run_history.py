@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.api.auth import visible_run_conditions
 from app.models.agent_log import AgentRun
 from app.models.enums import AgentRunStatus
-from app.models.principal import Principal
+from app.models.principal import Principal, RecruiterDemoSession
 from app.schemas.agent_api import RunHistoryItem, RunHistoryPage
 
 MAX_CURSOR_LENGTH = 256
@@ -49,10 +49,11 @@ def list_recent_runs(
     principal: Principal,
     limit: int,
     after: tuple[datetime, str] | None,
+    demo: RecruiterDemoSession | None = None,
 ) -> RunHistoryPage:
     statement = select(
         AgentRun.id, cast(AgentRun.status, String), AgentRun.started_at, AgentRun.completed_at
-    ).where(*visible_run_conditions(principal), AgentRun.checkpoint_backend == "postgres")
+    ).where(*visible_run_conditions(principal, demo), AgentRun.checkpoint_backend == "postgres")
     if after is not None:
         started_at, run_id = after
         statement = statement.where(

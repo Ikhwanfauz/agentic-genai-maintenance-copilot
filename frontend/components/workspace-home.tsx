@@ -96,22 +96,26 @@ export function WorkspaceHome({ identity, initial }: { identity: Identity; initi
     <section className="page-intro workspace-intro">
       <p className="eyebrow">Investigation workspace</p>
       <h1>Maintenance investigations</h1>
-      <div className="workspace-actions"><span className="badge cyan">{identity.role === "operator" ? "Operator" : "Supervisor"}</span>
+      <div className="workspace-actions"><span className="badge cyan">{identity.demo
+        ? identity.demo.mode === "supervisor_preview" ? "Supervisor Demo · Read-only" : "Operator Demo"
+        : identity.role === "operator" ? "Operator" : "Supervisor"}</span>
         <span className="muted">{identity.role === "operator" ? "Your investigations" : "Organisation investigations"} · {identity.canStart ? "Can start investigations" : "Read access"}</span></div>
+      {identity.demo && <a className="button secondary mt-3" href="/demo-experience">Change demo experience</a>}
       <a className="button secondary workspace-history-jump" href="#history-title">View recent investigations</a>
     </section>
     <div className="workspace-grid">
-      {identity.canStart && <section className="panel replay-panel" aria-labelledby="start-title">
+      {(identity.canStart || identity.demo?.mode === "operator") && <section className="panel replay-panel" aria-labelledby="start-title">
         <h2 id="start-title">New investigation</h2>
+        {!identity.canStart && <p className="muted">Starting new recruiter investigations is unavailable in this environment.</p>}
         <form method="post" action="/dashboard" className="workspace-form" onSubmit={submit} aria-busy={submitting}>
           <label htmlFor="work-question">Maintenance question</label>
           <textarea id="work-question" rows={5} required maxLength={4000} value={question}
-            disabled={!interactive || submitting || uncertain} onChange={event => setQuestion(event.target.value)} />
+            disabled={!identity.canStart || !interactive || submitting || uncertain} onChange={event => setQuestion(event.target.value)} />
           <label htmlFor="work-asset">Asset code <span className="muted">(optional)</span></label>
           <input id="work-asset" maxLength={20} placeholder="P-101" value={asset}
-            disabled={!interactive || submitting || uncertain} onChange={event => setAsset(event.target.value)} />
+            disabled={!identity.canStart || !interactive || submitting || uncertain} onChange={event => setAsset(event.target.value)} />
           {formError && <p className="form-message" role="alert">{formError}</p>}
-          <button className="button primary" type="submit" disabled={!interactive || submitting || uncertain}>Start investigation</button>
+          <button className="button primary" type="submit" disabled={!identity.canStart || !interactive || submitting || uncertain}>Start investigation</button>
           {submitting && <p className="muted" role="status">Investigation in progress. Keep this page open for the result.</p>}
         </form>
         {uncertain && <div className="reading-box mt-4">

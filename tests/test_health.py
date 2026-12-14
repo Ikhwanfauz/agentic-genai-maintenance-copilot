@@ -70,7 +70,8 @@ def test_checkpoint_probe_does_not_create_state(tmp_path) -> None:
 @pytest.mark.parametrize(
     ("schema_present", "revisions", "expected"),
     [
-        (True, ["2ad6f90ce481"], True),
+        (True, ["91c7e4d20b6a"], True),
+        (True, ["2ad6f90ce481"], False),
         (True, ["b34d4e6cf271"], False),
         (True, ["8f40bd68f3e2"], False),
         (True, ["old"], False),

@@ -29,6 +29,18 @@ test("workspace accepts only verified identity vocabulary and projects history f
   assert.throws(() => readHistory({ items: Array(51).fill({}), next_cursor: null }));
 });
 
+test("recruiter preview remains an Operator identity with a validated mode revision", () => {
+  const demo = { mode: "supervisor_preview", revision: 2 };
+  const identity = { role: "operator", can_start_investigation: false, recruiter_demo: demo };
+  assert.deepEqual(readIdentity(identity), { role: "operator", canStart: false, demo });
+  for (const invalid of [
+    { ...identity, role: "supervisor" },
+    { ...identity, can_start_investigation: true },
+    { ...identity, recruiter_demo: { ...demo, revision: 0 } },
+    { ...identity, recruiter_demo: { ...demo, mode: "supervisor" } },
+  ]) assert.throws(() => readIdentity(invalid));
+});
+
 test("history link names identify each run using its visible UTC start and persisted status", () => {
   const date = formatRunTime("2026-12-07T10:25:00+08:00");
   assert.equal(date, formatRunTime(time));

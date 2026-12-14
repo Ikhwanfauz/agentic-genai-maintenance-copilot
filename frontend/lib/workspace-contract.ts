@@ -1,7 +1,9 @@
 const runIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const statuses = ["running", "waiting_for_approval", "completed", "failed", "abstained"] as const;
 type RunStatus = typeof statuses[number];
-export type Identity = { role: "operator" | "supervisor"; canStart: boolean };
+export type DemoMode = "unselected" | "operator" | "supervisor_preview";
+export type Identity = { role: "operator" | "supervisor"; canStart: boolean;
+  demo?: { mode: DemoMode; revision: number } };
 export type HistoryRun = { id: string; status: RunStatus | "unknown"; started: string; completed: string | null };
 export type HistoryPage = { items: HistoryRun[]; nextCursor: string | null };
 type Evidence = { type: string; reference: string; summary: string; citation: string };
@@ -60,7 +62,16 @@ function identifier(value: unknown): string {
 export function readIdentity(value: unknown): Identity {
   const data = record(value);
   if (typeof data.can_start_investigation !== "boolean") return invalid();
-  return { role: choice(data.role, ["operator", "supervisor"]), canStart: data.can_start_investigation };
+  const identity: Identity = { role: choice(data.role, ["operator", "supervisor"]), canStart: data.can_start_investigation };
+  if (data.recruiter_demo !== undefined) {
+    const demo = record(data.recruiter_demo);
+    const mode = choice(demo.mode, ["unselected", "operator", "supervisor_preview"]);
+    if (identity.role !== "operator" || identity.canStart || typeof demo.revision !== "number" ||
+        !Number.isInteger(demo.revision) || demo.revision < 0 || demo.revision > 2147483647 ||
+        (mode === "unselected") !== (demo.revision === 0)) return invalid();
+    identity.demo = { mode, revision: demo.revision };
+  }
+  return identity;
 }
 
 function dates(data: Record<string, unknown>) {

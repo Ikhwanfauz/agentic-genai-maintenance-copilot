@@ -1,4 +1,5 @@
 import { getAuth } from "../../../../lib/auth";
+import { isRecruiterAccount } from "../../../../lib/workspace-identity";
 import {
   allowedAuthRoute, authReply, reply, reserveTotpAttempt, sameOriginWrite, sessionHeaders,
 } from "../../../../lib/auth-boundary";
@@ -13,13 +14,18 @@ async function handler(request: Request, context: Context): Promise<Response> {
     if (request.method === "POST" && !sameOriginWrite(request, webOrigin)) {
       return reply({ detail: "Origin denied." }, 403);
     }
+    const session = path.startsWith("/two-factor/")
+      ? await auth.api.getSession({ headers: sessionHeaders(request) })
+      : null;
+    if (session && await isRecruiterAccount(database, webOrigin, session.user.id)) {
+      return reply({ detail: "Authenticator changes are unavailable for recruiter accounts." }, 403);
+    }
     if (path === "/two-factor/verify-totp") {
       const body = await request.clone().json();
       if (!body || typeof body.code !== "string" || !/^\d{6}$/.test(body.code) ||
           (body.trustDevice !== undefined && body.trustDevice !== false)) {
         return reply({ detail: "Invalid TOTP request." }, 400);
       }
-      const session = await auth.api.getSession({ headers: sessionHeaders(request) });
       if (session?.user.twoFactorEnabled &&
           !await reserveTotpAttempt(database, webOrigin, session.user.id, false)) {
         return reply({ detail: "Verification temporarily unavailable." }, 429);

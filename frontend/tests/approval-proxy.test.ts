@@ -65,6 +65,8 @@ function fixture(options: { role?: "operator" | "supervisor"; revokedAfterMfa?: 
     if (id.endsWith("/workspace-scope")) return scope;
     if (id.endsWith("/workspace-identity")) return {
       workspaceContext: (id: string) => marker(id),
+      workspaceToken: async (_auth: unknown, sessionId: string, subject: string) =>
+        (await mockAuth.api.signJWT({ body: { payload: { purpose: "api", sub: subject, sid: sessionId } } })).token,
       verifiedWorkspaceIdentity: async (apiOrigin: string, token: string) => {
         assert.equal(apiOrigin, upstream);
         assert.equal(token, "synthetic-api-proof");

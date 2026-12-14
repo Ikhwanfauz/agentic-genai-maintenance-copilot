@@ -23,8 +23,9 @@ const sourceNames: Record<string, string> = {
   sensor_analysis: "Sensor analysis", engineering_document: "Engineering document",
 };
 
-export function WorkspaceRun({ id, initial, initialError, supervisor, approvalMfaReady }: {
+export function WorkspaceRun({ id, initial, initialError, supervisor, approvalMfaReady, supervisorPreview }: {
   id: string; initial: RunDetail | null; initialError: number | null; supervisor: boolean; approvalMfaReady: boolean;
+  supervisorPreview?: boolean;
 }) {
   const { request: fetchScoped, scope } = useWorkspaceClient();
   const [snapshot, setSnapshot] = useState<Snapshot>({
@@ -262,6 +263,11 @@ export function WorkspaceRun({ id, initial, initialError, supervisor, approvalMf
         {proposal && <div className="reading-box">
           <p className="eyebrow">Original proposal</p><h3>{proposal.title}</h3><p>{proposal.description}</p>
           <p className="muted"><code>{proposal.number}</code> · Priority: {proposal.priority}</p>
+        </div>}
+        {supervisorPreview && proposal && <div className="reading-box mt-3">
+          <h3>Contact Maintainer</h3>
+          <p>This is a read-only preview. Real Supervisor approval requires a separately authorized account and a current authenticator code.</p>
+          <p>Contact the maintainer for a guided approval demonstration.</p>
         </div>}
         {supervisor && feedback && <div className="form-message" role={feedback.kind === "checking" ? "status" : "alert"}>
           <p>{feedback.message}</p>
