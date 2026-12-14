@@ -33,11 +33,17 @@ def verify_environment() -> None:
         or os.environ.get("ENGINEERING_DOCS_COLLECTION") != "f31_p101"
     ):
         raise ValueError("Unexpected local demo settings.")
+    isolated = os.environ.get("F32_LOCAL_HTTPS") == "1"
     web_origin = f"http://127.0.0.1:{NEXT_PORT}"
+    if isolated:
+        from rehearsal_runtime import verify_isolation
+
+        web_origin = verify_isolation()
+    jwks_origin = f"http://127.0.0.1:{NEXT_PORT}" if isolated else web_origin
     if (
         os.environ.get("BETTER_AUTH_URL") != web_origin
         or os.environ.get("AUTH_ISSUER") != web_origin
-        or os.environ.get("AUTH_JWKS_URL") != f"{web_origin}/api/auth/jwks"
+        or os.environ.get("AUTH_JWKS_URL") != f"{jwks_origin}/api/auth/jwks"
         or os.environ.get("MAINTENANCE_API_ORIGIN") != f"http://127.0.0.1:{API_PORT}"
         or len(os.environ.get("BETTER_AUTH_SECRET", "")) < 32
         or not re.fullmatch(r"[A-Za-z0-9_-]{43}", os.environ.get("APPROVAL_TOTP_REPLAY_KEY", ""))
@@ -46,15 +52,25 @@ def verify_environment() -> None:
         raise ValueError("Missing or invalid local authentication configuration.")
     database = urlsplit(os.environ["DATABASE_URL"])
     auth = urlsplit(os.environ["AUTH_DATABASE_URL"])
-    address = ipaddress.IPv4Address(os.environ["F31_DB_IP"])
+    if isolated:
+        valid_target = (
+            database.hostname is None
+            and database.port is None
+            and database.query == "host=/run/f32-db"
+        )
+    else:
+        address = ipaddress.IPv4Address(os.environ["F31_DB_IP"])
+        valid_target = (
+            address.is_private
+            and database.hostname == str(address)
+            and database.port == 5432
+            and not database.query
+        )
     if (
-        not address.is_private
+        not valid_target
         or database.scheme != "postgresql+psycopg"
-        or database.hostname != str(address)
-        or database.port != 5432
         or database.username != "gate_f31_owner"
         or not database.password
-        or database.query
         or database.fragment
         or not re.fullmatch(r"/maintenance_copilot_v2_f31_[0-9a-f]{8}", database.path)
         or auth.scheme != "postgresql"
@@ -63,7 +79,7 @@ def verify_environment() -> None:
         or auth.username != database.username
         or auth.password != database.password
         or auth.path != database.path
-        or auth.query
+        or auth.query != database.query
         or auth.fragment
         or not re.fullmatch(r"f31:[a-f0-9]{32}", os.environ["F31_MARKER"])
     ):
@@ -130,7 +146,13 @@ async def supervise() -> int:
         loop.add_signal_handler(signum, stopping.set)
     children = []
     watchers = []
+    isolated = os.environ.get("F32_LOCAL_HTTPS") == "1"
+    bridge = None
     try:
+        if isolated:
+            from rehearsal_runtime import listen_ingress
+
+            bridge = await listen_ingress(NEXT_PORT)
         children.append(
             await asyncio.create_subprocess_exec(
                 sys.executable,
@@ -152,7 +174,11 @@ async def supervise() -> int:
                 "--max-old-space-size=136",
                 "/web/server.js",
                 cwd="/web",
-                env={**os.environ, "HOSTNAME": "0.0.0.0", "PORT": str(NEXT_PORT)},
+                env={
+                    **os.environ,
+                    "HOSTNAME": "127.0.0.1" if isolated else "0.0.0.0",
+                    "PORT": str(NEXT_PORT),
+                },
             )
         )
         watchers = [asyncio.create_task(child.wait()) for child in children]
@@ -160,6 +186,9 @@ async def supervise() -> int:
         await asyncio.wait(watchers, return_when=asyncio.FIRST_COMPLETED)
         return 0 if stopping.is_set() else 1
     finally:
+        if bridge is not None:
+            bridge.close()
+            await bridge.wait_closed()
         for watcher in watchers:
             watcher.cancel()
         for child in children:
@@ -178,7 +207,7 @@ if __name__ == "__main__":
     try:
         verify_environment()
         verify_database()
-        if not SWITCH.is_file():
+        if os.environ.get("F32_LOCAL_HTTPS") != "1" and not SWITCH.is_file():
             raise ValueError("Missing investigation cutoff file.")
         raise SystemExit(asyncio.run(supervise()))
     except Exception:
