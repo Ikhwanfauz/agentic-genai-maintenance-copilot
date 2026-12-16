@@ -178,3 +178,18 @@ main { min-height: 68vh; }
   .evidence-item summary::after { grid-column: 2; grid-row: 1 / span 2; }
   .evidence-provenance { grid-column: 1; grid-row: 2; }
 }
+.screenshot-gallery { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1.5rem; }
+.screenshot-card { display: flex; flex-direction: column; overflow: hidden; }
+.screenshot-card a { display: block; min-width: 0; border-bottom: 1px solid var(--color-line); }
+.screenshot-card a:hover { opacity: 0.92; }
+.screenshot-card a:focus-visible { outline-offset: -2px; }
+.screenshot-card img { display: block; width: 100%; height: auto; }
+.screenshot-caption { display: grid; gap: 0.35rem; padding: 1rem; }
+.screenshot-caption strong { font-size: 0.98rem; font-weight: 700; }
+.screenshot-caption p { color: var(--color-muted); font-size: 0.88rem; line-height: 1.5; }
+.video-container { padding: clamp(1.5rem, 4vw, 2.5rem); }
+.video-caption { margin-top: 1rem; text-align: center; }
+.video-caption p { font-size: 0.9rem; line-height: 1.6; }
+@media (max-width: 46rem) {
+  .screenshot-gallery { grid-template-columns: 1fr; }
+}

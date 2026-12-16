@@ -4,7 +4,7 @@ import { copyFile, lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, write
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkPublicArtifact, publicInputs, runNegativeChecks, smokePublicArtifact } from "./check-public-artifact.mjs";
+import { checkPublicArtifact, publicInputs, publicMedia, runNegativeChecks, smokePublicArtifact } from "./check-public-artifact.mjs";
 
 const frontend = fileURLToPath(new URL("../", import.meta.url));
 const publicPackages = ["next", "react", "react-dom", "@tailwindcss/postcss", "tailwindcss", "postcss", "typescript"];
@@ -75,6 +75,16 @@ async function build(negative) {
       await mkdir(path.dirname(destination), { recursive: true });
       await copyFile(source, destination);
       digest.update(input).update(await readFile(destination));
+    }
+    for (const media of publicMedia) {
+      const source = path.join(frontend, media);
+      if (!(await lstat(source)).isFile() || await realpath(source) !== source) {
+        throw new Error(`Expected a regular public media file: ${media}`);
+      }
+      const destination = path.join(root, media);
+      await mkdir(path.dirname(destination), { recursive: true });
+      await copyFile(source, destination);
+      digest.update(media).update(await readFile(destination));
     }
     await writeFile(path.join(root, "package.json"), JSON.stringify({
       name: "maintenance-copilot-public-build", private: true, type: "module", dependencies: versions,

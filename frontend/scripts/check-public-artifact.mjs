@@ -7,19 +7,30 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const publicInputs = Object.freeze([
-  "app/layout.tsx", "app/globals.css", "app/page.tsx", "app/demo/page.tsx",
+  "app/layout.tsx", "app/globals.css", "app/page.tsx", "app/demo/page.tsx", "app/full-application/page.tsx",
   "components/site-shell.tsx", "components/replay.tsx", "lib/replay.ts",
   "postcss.config.mjs", "tsconfig.json", "package-lock.json",
 ]);
 
+export const publicMedia = Object.freeze([
+  "public/full-application/02-choose-demo-experience.png",
+  "public/full-application/04-p101-diagnosis-evidence.png",
+  "public/full-application/05-p101-assessment-proposal.png",
+  "public/full-application/07-supervisor-demo-contact-maintainer.png",
+  "public/full-application/10-approved-reconciliation-complete.png",
+  "public/full-application/11-authorized-supervisor-decision-form.png",
+  "public/full-application/maintenance-copilot-v2-full-application-walkthrough.mp4",
+]);
+
 const pages = {
-  "/page": "/", "/demo/page": "/demo",
+  "/page": "/", "/demo/page": "/demo", "/full-application/page": "/full-application",
   "/_not-found/page": "/_not-found", "/_global-error/page": "/_global-error",
 };
-const releasedPages = new Map([["/", "index.html"], ["/demo", "demo.html"]]);
+const releasedPages = new Map([["/", "index.html"], ["/demo", "demo.html"], ["/full-application", "full-application.html"]]);
 const exportFiles = [
-  "index.html", "demo.html", "404.html", "_not-found.html", "index.txt", "demo.txt", "_not-found.txt",
+  "index.html", "demo.html", "full-application.html", "404.html", "_not-found.html", "index.txt", "demo.txt", "full-application.txt", "_not-found.txt",
   "__next.__PAGE__.txt", "__next._tree.txt", "demo/__next._tree.txt", "demo/__next.demo/__PAGE__.txt",
+  "full-application/__next._tree.txt", "full-application/__next.full-application/__PAGE__.txt",
   "_not-found/__next._tree.txt", "_not-found/__next._not-found/__PAGE__.txt",
 ];
 const diagnostics = [
@@ -33,7 +44,7 @@ const diagnostics = [
 ];
 // Next emits numeric chunk IDs and an eight-digit hexadecimal React chunk ID.
 const frameworkChunks = /^(?:\d+|[0-9a-f]{8}|framework|main|main-app|polyfills|webpack)[-.][0-9a-f]+\.js$/;
-const appChunks = /^(?:layout|(?:demo\/|_not-found\/|_global-error\/)?page)-[0-9a-f]+\.js$/;
+const appChunks = /^(?:layout|(?:demo\/|full-application\/|_not-found\/|_global-error\/)?page)-[0-9a-f]+\.js$/;
 const builtinChunks = /^(?:app-error|forbidden|global-error|not-found|unauthorized)-[0-9a-f]+\.js$/;
 const compilerPackages = new Set(["@swc/helpers", "next", "react", "react-dom", "scheduler"]);
 const sensitive = [
@@ -75,6 +86,8 @@ function approvedFile(name, buildId) {
   if (exportFiles.includes(name)) return true;
   if (["_buildManifest.js", "_ssgManifest.js"].some(file => name === `_next/static/${buildId}/${file}`)) return true;
   if (/^_next\/static\/css\/[a-f0-9]+\.css$/.test(name)) return true;
+  if (/^full-application\/(?:02-choose-demo-experience|04-p101-diagnosis-evidence|05-p101-assessment-proposal|07-supervisor-demo-contact-maintainer|10-approved-reconciliation-complete|11-authorized-supervisor-decision-form)\.png$/.test(name)) return true;
+  if (name === "full-application/maintenance-copilot-v2-full-application-walkthrough.mp4") return true;
   const prefix = "_next/static/chunks/";
   if (!name.startsWith(prefix)) return false;
   const chunk = name.slice(prefix.length);
@@ -93,7 +106,7 @@ function inspectText(body, name, generatedKeys) {
   if (name.endsWith(".html")) {
     for (const [, link] of body.matchAll(/\s(?:href|src|action)=["']([^"']+)["']/gi)) {
       assert.match(link, /^(?:#|\/(?!\/))/, "Nonlocal link or resource in public HTML");
-      assert.ok(link.startsWith("#") || /^\/(?:demo)?(?:#.*)?$/.test(link) || link.startsWith("/_next/static/"),
+      assert.ok(link.startsWith("#") || /^\/(?:demo|full-application)?(?:#.*)?$/.test(link) || link.startsWith("/_next/static/") || /^\/full-application\/[\w-]+\.(?:png|mp4)$/.test(link),
         "Unapproved destination in public HTML");
     }
   }
@@ -194,16 +207,25 @@ export async function checkPublicArtifact(root) {
       const built = await readFile(path.join(staticRoot, name.slice(staticPrefix.length)));
       assert.ok(data.equals(built), "Public export contains altered compiler assets");
     }
-    const body = new TextDecoder("utf-8", { fatal: true }).decode(data);
-    inspectText(body, name, generatedKeys);
-    if (name.endsWith(".html")) {
-      for (const [, asset] of body.matchAll(/\s(?:href|src)="\/(_next\/static\/[^"?]+)(?:\?[^" ]*)?"/g)) {
-        assert.ok(names.includes(asset), "HTML references a missing static asset");
+    // Only decode and inspect text files; binary media uses buffer directly for hashing
+    const isBinary = name.endsWith(".png") || name.endsWith(".mp4");
+    if (!isBinary) {
+      const body = new TextDecoder("utf-8", { fatal: true }).decode(data);
+      inspectText(body, name, generatedKeys);
+      if (name.endsWith(".html")) {
+        for (const [, asset] of body.matchAll(/\s(?:href|src)="\/(_next\/static\/[^"?]+)(?:\?[^" ]*)?"/g)) {
+          assert.ok(names.includes(asset), "HTML references a missing static asset");
+        }
       }
+      if (name === "index.html") assert.ok(body.includes("Open public demo"), "Missing landing content");
+      if (name === "demo.html") assert.ok(body.includes("Recorded synthetic replay"), "Missing replay content");
+      if (name === "full-application.html") {
+        assert.ok(body.includes("Beyond AI Predictions"), "Missing full-application content");
+        assert.ok(body.includes("02-choose-demo-experience.png"), "Missing gallery screenshot reference");
+        assert.ok(body.includes("maintenance-copilot-v2-full-application-walkthrough.mp4"), "Missing walkthrough video reference");
+      }
+      if (name === "404.html") assert.ok(body.includes("This page could not be found"), "Missing 404 content");
     }
-    if (name === "index.html") assert.ok(body.includes("Open public demo"), "Missing landing content");
-    if (name === "demo.html") assert.ok(body.includes("Recorded synthetic replay"), "Missing replay content");
-    if (name === "404.html") assert.ok(body.includes("This page could not be found"), "Missing 404 content");
     files.push({ path: name, bytes: data.length, sha256: sha256(data) });
   }
 
@@ -219,7 +241,7 @@ export async function checkPublicArtifact(root) {
 
 async function startPreview(root, inventory, port = 0) {
   const allowed = new Set(inventory.files.map(file => file.path));
-  const contentTypes = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".txt": "text/plain" };
+  const contentTypes = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".txt": "text/plain", ".png": "image/png", ".mp4": "video/mp4" };
   const server = createServer(async (request, response) => {
     response.setHeader("X-Content-Type-Options", "nosniff");
     if (!["GET", "HEAD"].includes(request.method)) {
@@ -228,11 +250,35 @@ async function startPreview(root, inventory, port = 0) {
     }
     const urlPath = request.url.split("?", 1)[0];
     const asset = urlPath.slice(1);
-    const file = releasedPages.get(urlPath) ?? (asset.startsWith("_next/static/") && allowed.has(asset) ? asset : null);
+    const file = releasedPages.get(urlPath) ?? (asset.startsWith("_next/static/") && allowed.has(asset) ? asset : null) ?? (asset.startsWith("full-application/") && (asset.endsWith(".png") || asset.endsWith(".mp4")) && allowed.has(asset) ? asset : null);
     const name = file ?? "404.html";
     try {
       const content = await readFile(path.join(root, "out", name));
-      response.writeHead(file ? 200 : 404, { "Content-Type": `${contentTypes[path.extname(name)]}; charset=utf-8`, "Content-Length": content.length });
+      const ext = path.extname(name);
+      const contentType = contentTypes[ext] || "application/octet-stream";
+      const headers = { "Content-Type": ext === ".png" || ext === ".mp4" ? contentType : `${contentType}; charset=utf-8`, "Content-Length": content.length };
+      // Support basic byte-range requests for video seeking
+      if (ext === ".mp4") {
+        headers["Accept-Ranges"] = "bytes";
+        const range = request.headers.range;
+        if (range && range.startsWith("bytes=")) {
+          const parts = range.slice(6).split("-");
+          const start = parseInt(parts[0], 10);
+          const end = parts[1] ? parseInt(parts[1], 10) : content.length - 1;
+          if (start >= 0 && start < content.length && end >= start && end < content.length) {
+            const chunk = content.slice(start, end + 1);
+            response.writeHead(206, {
+              "Content-Type": contentType,
+              "Content-Length": chunk.length,
+              "Content-Range": `bytes ${start}-${end}/${content.length}`,
+              "Accept-Ranges": "bytes"
+            });
+            response.end(request.method === "HEAD" ? undefined : chunk);
+            return;
+          }
+        }
+      }
+      response.writeHead(file ? 200 : 404, headers);
       response.end(request.method === "HEAD" ? undefined : content);
     } catch {
       response.writeHead(500).end();
@@ -254,13 +300,16 @@ export async function smokePublicArtifact(root, inventory) {
       const body = await response.text();
       if (status === 404) assert.match(body, /This page could not be found/);
       if (route === "/demo" && method === "GET") assert.match(body, /Recorded synthetic replay/);
+      if (route === "/full-application" && method === "GET") assert.match(body, /Beyond AI Predictions/);
       checks++;
     }
-    for (const route of ["/", "/demo", "/?refresh=1", "/demo?refresh=1"]) await verify(route, 200);
+    for (const route of ["/", "/demo", "/full-application", "/?refresh=1", "/demo?refresh=1", "/full-application?refresh=1"]) await verify(route, 200);
     for (const route of ["/login", "/dashboard", "/dashboard/runs/example", "/api/auth/session", "/api/backend/agent/runs", "/api/workspace/context", "/unknown", "/%6cogin"]) await verify(route, 404);
     await verify("/demo", 405, "POST");
+    await verify("/full-application", 405, "POST");
     await verify("/api/backend/agent/investigations", 405, "POST");
     await verify("/demo", 200, "HEAD");
+    await verify("/full-application", 200, "HEAD");
     console.log(`Loopback HTTP checks passed: ${checks}`);
   } finally {
     server.closeAllConnections();
@@ -278,6 +327,8 @@ export async function runNegativeChecks(root) {
     ["manifest entry", ".next/app-path-routes-manifest.json", JSON.stringify({ ...pages, "/unapproved/page": "/unapproved" }), "Expected values"],
     ["compiler dependency", "public-modules-client.json", JSON.stringify(["dependency/pg/index.js"]), "Private or unapproved module"],
     ["unattested static file", "out/_next/static/chunks/12345-abcdef123456.js", "void 0;", "unattested or missing compiler assets"],
+    ["unlisted media file", "out/full-application/99-unlisted-screenshot.png", "fake image data", "Unexpected file or route"],
+    ["unlisted video file", "out/full-application/unlisted-video.mp4", "fake video data", "Unexpected file or route"],
   ];
   for (const [label, file, content, expected] of cases) {
     const fixture = await mkdtemp(path.join(root, "negative-"));
