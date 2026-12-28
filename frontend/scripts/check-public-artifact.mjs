@@ -27,11 +27,13 @@ const pages = {
   "/_not-found/page": "/_not-found", "/_global-error/page": "/_global-error",
 };
 const releasedPages = new Map([["/", "index.html"], ["/demo", "demo.html"], ["/full-application", "full-application.html"]]);
+const segmentPageFile = route =>
+  `${route}/__next.${route}${process.platform === "win32" ? "/" : "."}__PAGE__.txt`;
 const exportFiles = [
   "index.html", "demo.html", "full-application.html", "404.html", "_not-found.html", "index.txt", "demo.txt", "full-application.txt", "_not-found.txt",
-  "__next.__PAGE__.txt", "__next._tree.txt", "demo/__next._tree.txt", "demo/__next.demo/__PAGE__.txt",
-  "full-application/__next._tree.txt", "full-application/__next.full-application/__PAGE__.txt",
-  "_not-found/__next._tree.txt", "_not-found/__next._not-found/__PAGE__.txt",
+  "__next.__PAGE__.txt", "__next._tree.txt", "demo/__next._tree.txt", segmentPageFile("demo"),
+  "full-application/__next._tree.txt", segmentPageFile("full-application"),
+  "_not-found/__next._tree.txt", segmentPageFile("_not-found"),
 ];
 const diagnostics = [
   ".next/BUILD_ID", ".next/routes-manifest.json", ".next/prerender-manifest.json",
@@ -180,7 +182,8 @@ export async function checkPublicArtifact(root) {
 
   const out = path.join(root, "out");
   const names = await regularFiles(out);
-  for (const file of exportFiles) assert.ok(names.includes(file), "Public artifact is incomplete");
+  const missing = exportFiles.filter(file => !names.includes(file));
+  assert.equal(missing.length, 0, `Public artifact is incomplete: missing ${missing.join(", ")}`);
   const staticPrefix = "_next/static/";
   const staticRoot = path.join(root, ".next/static");
   const compilerAssets = await regularFiles(staticRoot);
@@ -324,6 +327,8 @@ export async function runNegativeChecks(root) {
     ["dummy secret", "out/demo.txt", "MCV2_TEST_SECRET_SYNTHETIC_MARKER", "Sensitive marker"],
     ["API route", "out/api/auth/session.html", "{}", "Unexpected file or route"],
     ["incomplete output", "out/demo.html", null, "incomplete"],
+    ["missing required segment", `out/${segmentPageFile("demo")}`, null,
+      `Public artifact is incomplete: missing ${segmentPageFile("demo")}`],
     ["manifest entry", ".next/app-path-routes-manifest.json", JSON.stringify({ ...pages, "/unapproved/page": "/unapproved" }), "Expected values"],
     ["compiler dependency", "public-modules-client.json", JSON.stringify(["dependency/pg/index.js"]), "Private or unapproved module"],
     ["unattested static file", "out/_next/static/chunks/12345-abcdef123456.js", "void 0;", "unattested or missing compiler assets"],
